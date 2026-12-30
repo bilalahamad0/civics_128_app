@@ -38,20 +38,214 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Patrick+Hand&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
   
   <style>
+    :root {
+      --optics-accent: 59, 130, 246;
+      --optics-secondary: 99, 102, 241;
+      --optics-tertiary: 16, 185, 129;
+      --optics-intensity: 0.24;
+      --optics-focus-x: 50%;
+      --optics-focus-y: 32%;
+      --optics-mx: 50%;
+      --optics-my: 25%;
+      --glass-blur: 20px;
+      --glass-blur-heavy: 28px;
+      --glass-blur-subtle: 12px;
+      --glass-sat: 165%;
+      --glass-bg: rgba(15, 23, 42, 0.56);
+      --glass-bg-elevated: rgba(15, 23, 42, 0.68);
+      --glass-bg-inset: rgba(4, 9, 22, 0.54);
+      --glass-border: rgba(148, 163, 184, 0.18);
+      --glass-specular: rgba(255, 255, 255, 0.14);
+    }
+
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       -webkit-font-smoothing: antialiased;
       -webkit-tap-highlight-color: transparent;
+      background-color: #030712;
       padding-top: env(safe-area-inset-top, 0px);
       padding-bottom: env(safe-area-inset-bottom, 0px);
       padding-left: env(safe-area-inset-left, 0px);
       padding-right: env(safe-area-inset-right, 0px);
     }
+
+    /* ==================== OPTICS AMBIENT BACKDROP CANVAS ==================== */
+    .optics-ambient-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+      background:
+        radial-gradient(1200px circle at 12% -10%, rgba(var(--optics-accent), 0.18), transparent 55%),
+        radial-gradient(1000px circle at 90% 10%, rgba(var(--optics-secondary), 0.16), transparent 52%),
+        radial-gradient(900px circle at 50% 105%, rgba(var(--optics-tertiary), 0.11), transparent 55%),
+        linear-gradient(180deg, #020617 0%, #050b1a 48%, #020617 100%);
+      transition: background 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .optics-orb {
+      position: absolute;
+      border-radius: 9999px;
+      filter: blur(72px);
+      will-change: transform, opacity;
+      transition: background 0.9s ease, opacity 0.9s ease;
+    }
+    .optics-orb-1 {
+      width: 34rem;
+      height: 34rem;
+      top: -10rem;
+      left: -8rem;
+      background: radial-gradient(circle, rgba(var(--optics-accent), 0.28) 0%, transparent 70%);
+      animation: opticsDriftA 22s ease-in-out infinite alternate;
+    }
+    .optics-orb-2 {
+      width: 32rem;
+      height: 32rem;
+      top: 18%;
+      right: -10rem;
+      background: radial-gradient(circle, rgba(var(--optics-secondary), 0.24) 0%, transparent 70%);
+      animation: opticsDriftB 26s ease-in-out infinite alternate;
+    }
+    .optics-orb-3 {
+      width: 28rem;
+      height: 28rem;
+      bottom: -8rem;
+      left: 32%;
+      background: radial-gradient(circle, rgba(var(--optics-tertiary), 0.18) 0%, transparent 70%);
+      animation: opticsDriftA 28s ease-in-out infinite alternate-reverse;
+    }
+    .optics-grid-overlay {
+      position: absolute;
+      inset: 0;
+      opacity: 0.045;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.35) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.35) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(ellipse 80% 70% at 50% 25%, #000 20%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 25%, #000 20%, transparent 100%);
+    }
+    @keyframes opticsDriftA {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      100% { transform: translate3d(38px, 26px, 0) scale(1.08); }
+    }
+    @keyframes opticsDriftB {
+      0% { transform: translate3d(0, 0, 0) scale(1.04); }
+      100% { transform: translate3d(-42px, 30px, 0) scale(0.96); }
+    }
+
+    /* ==================== PHYSICAL GLASSMORPHISM MATERIALS ==================== */
+    .glass-surface {
+      background: linear-gradient(155deg, rgba(30, 41, 59, 0.62) 0%, rgba(15, 23, 42, 0.52) 55%, rgba(9, 14, 28, 0.66) 100%) !important;
+      backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+      border-color: rgba(148, 163, 184, 0.2) !important;
+      box-shadow:
+        0 18px 42px -18px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(255, 255, 255, 0.04) inset,
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .glass-elevated {
+      position: relative;
+      background:
+        radial-gradient(520px circle at var(--optics-mx) var(--optics-my), rgba(var(--optics-accent), 0.14), transparent 48%),
+        linear-gradient(160deg, rgba(30, 41, 59, 0.72) 0%, rgba(15, 23, 42, 0.64) 55%, rgba(7, 11, 24, 0.78) 100%) !important;
+      backdrop-filter: blur(var(--glass-blur-heavy)) saturate(180%);
+      -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(180%);
+      border-color: rgba(255, 255, 255, 0.16) !important;
+      box-shadow:
+        0 26px 60px -20px rgba(0, 0, 0, 0.85),
+        0 0 36px -14px rgba(var(--optics-accent), 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+      transition: border-color 0.35s ease, box-shadow 0.45s ease, transform 0.25s ease;
+    }
+
+    .glass-header {
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.78) 0%, rgba(9, 14, 29, 0.66) 100%) !important;
+      backdrop-filter: blur(24px) saturate(175%);
+      -webkit-backdrop-filter: blur(24px) saturate(175%);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18) !important;
+      box-shadow:
+        0 16px 40px -16px rgba(0, 0, 0, 0.75),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .glass-inset {
+      background: linear-gradient(180deg, rgba(6, 11, 25, 0.62) 0%, rgba(9, 15, 32, 0.48) 100%) !important;
+      backdrop-filter: blur(var(--glass-blur-subtle)) saturate(140%);
+      -webkit-backdrop-filter: blur(var(--glass-blur-subtle)) saturate(140%);
+      border-color: rgba(148, 163, 184, 0.16) !important;
+      box-shadow:
+        inset 0 1px 3px rgba(0, 0, 0, 0.45),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .glass-pill {
+      background: linear-gradient(135deg, rgba(30, 41, 59, 0.62), rgba(15, 23, 42, 0.5)) !important;
+      backdrop-filter: blur(14px) saturate(160%);
+      -webkit-backdrop-filter: blur(14px) saturate(160%);
+      border-color: rgba(148, 163, 184, 0.22) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 18px -8px rgba(0, 0, 0, 0.6);
+    }
+
+    .glass-btn {
+      background: linear-gradient(160deg, rgba(51, 65, 85, 0.58), rgba(15, 23, 42, 0.62)) !important;
+      backdrop-filter: blur(12px) saturate(150%);
+      -webkit-backdrop-filter: blur(12px) saturate(150%);
+      border-color: rgba(148, 163, 184, 0.24) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 20px -10px rgba(0, 0, 0, 0.7);
+      transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .glass-btn:hover {
+      border-color: rgba(var(--optics-accent), 0.55) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 10px 24px -10px rgba(var(--optics-accent), 0.35);
+      transform: translateY(-1px);
+    }
+
+    .glass-input {
+      background: rgba(6, 11, 25, 0.62) !important;
+      backdrop-filter: blur(10px) saturate(140%);
+      -webkit-backdrop-filter: blur(10px) saturate(140%);
+      border-color: rgba(148, 163, 184, 0.24) !important;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .glass-modal-backdrop {
+      background: rgba(2, 6, 23, 0.68) !important;
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+    }
+
+    .glass-modal-panel {
+      background:
+        radial-gradient(460px circle at 20% 0%, rgba(var(--optics-accent), 0.14), transparent 55%),
+        linear-gradient(165deg, rgba(22, 32, 54, 0.84) 0%, rgba(10, 16, 33, 0.88) 100%) !important;
+      backdrop-filter: blur(28px) saturate(185%);
+      -webkit-backdrop-filter: blur(28px) saturate(185%);
+      border-color: rgba(255, 255, 255, 0.18) !important;
+      box-shadow:
+        0 32px 72px -18px rgba(0, 0, 0, 0.9),
+        0 0 40px -12px rgba(var(--optics-accent), 0.25),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+
+    .glass-dock {
+      background: linear-gradient(180deg, rgba(12, 19, 36, 0.78) 0%, rgba(5, 10, 22, 0.88) 100%) !important;
+      backdrop-filter: blur(24px) saturate(185%);
+      -webkit-backdrop-filter: blur(24px) saturate(185%);
+      border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
+      box-shadow: 0 -12px 32px -10px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    /* 3D Flashcard Optical Surfaces (preserves WebKit 3D backface-hidden cleanly) */
     .perspective-1000 {
-      perspective: 1000px;
+      perspective: 1100px;
     }
     .transform-style-3d {
       transform-style: preserve-3d;
+      -webkit-transform-style: preserve-3d;
     }
     .backface-hidden {
       backface-visibility: hidden;
@@ -60,19 +254,37 @@
     .rotate-y-180 {
       transform: rotateY(180deg);
     }
+    .optics-card-face {
+      background:
+        radial-gradient(560px circle at var(--optics-mx) var(--optics-my), rgba(var(--optics-accent), 0.16), transparent 46%),
+        linear-gradient(155deg, rgba(25, 37, 64, 0.82) 0%, rgba(12, 19, 38, 0.86) 55%, rgba(7, 11, 24, 0.92) 100%) !important;
+      border-color: rgba(255, 255, 255, 0.17) !important;
+      box-shadow:
+        0 28px 65px -20px rgba(0, 0, 0, 0.88),
+        0 0 42px -16px rgba(var(--optics-accent), 0.25),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+    }
+    .optics-card-face-back {
+      background:
+        radial-gradient(560px circle at var(--optics-mx) var(--optics-my), rgba(var(--optics-secondary), 0.18), transparent 48%),
+        linear-gradient(155deg, rgba(24, 32, 66, 0.84) 0%, rgba(13, 19, 41, 0.88) 55%, rgba(7, 11, 25, 0.93) 100%) !important;
+      border-color: rgba(129, 140, 248, 0.36) !important;
+    }
+
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
     }
     ::-webkit-scrollbar-track {
-      background: #0f172a;
+      background: rgba(15, 23, 42, 0.5);
     }
     ::-webkit-scrollbar-thumb {
-      background: #334155;
-      border-radius: 3px;
+      background: rgba(100, 116, 139, 0.5);
+      border-radius: 999px;
     }
     ::-webkit-scrollbar-thumb:hover {
-      background: #475569;
+      background: rgba(148, 163, 184, 0.7);
     }
     @supports (padding: max(0px)) {
       body {
@@ -83,16 +295,362 @@
       padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
     }
 
-    /* Coursework Classroom & Cinema Styles */
+    /* ==================== OPTICS INTELLIGENT CINEMA STAGE (60FPS VIDEO) ==================== */
+    .optics-cinema-bezel {
+      position: relative;
+      background:
+        linear-gradient(145deg, rgba(24, 34, 56, 0.88) 0%, rgba(8, 13, 27, 0.94) 50%, rgba(16, 23, 42, 0.88) 100%);
+      backdrop-filter: blur(26px) saturate(180%);
+      -webkit-backdrop-filter: blur(26px) saturate(180%);
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      box-shadow:
+        0 34px 88px -18px rgba(0, 0, 0, 0.94),
+        0 0 65px -16px rgba(var(--optics-accent), 0.32),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.24),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+      transition: box-shadow 0.75s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.75s ease;
+    }
+    .optics-cinema-bezel:fullscreen,
+    .optics-cinema-bezel.is-theater {
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: 70 !important;
+      border-radius: 0 !important;
+      padding: 1rem !important;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      background: #020617 !important;
+    }
+    .optics-cinema-bezel:fullscreen .chalkboard-stage,
+    .optics-cinema-bezel.is-theater .chalkboard-stage {
+      min-height: calc(100vh - 2rem);
+      flex: 1;
+    }
+
     .chalkboard-stage {
-      background: radial-gradient(circle at 45% 35%, #1b3829 0%, #11261c 65%, #0a1811 100%);
-      box-shadow: inset 0 0 100px rgba(0, 0, 0, 0.85);
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 90% 80% at var(--optics-focus-x) var(--optics-focus-y), rgba(var(--optics-accent), 0.16) 0%, transparent 62%),
+        radial-gradient(circle at 42% 35%, rgba(12, 27, 42, 0.94) 0%, rgba(7, 16, 30, 0.96) 62%, rgba(3, 8, 18, 0.98) 100%);
+      box-shadow:
+        inset 0 0 120px rgba(0, 0, 0, 0.85),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transition: background 0.8s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .chalk-wood-frame {
-      background: #3d2314;
-      border: 12px solid #2a160b;
-      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.8), inset 0 0 20px rgba(0, 0, 0, 0.9);
+
+    /* Full-stage 60fps Motion Graphics Canvas */
+    .cw-video-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.92;
     }
+
+    /* Scene Transition Optical Sweep */
+    .cw-scene-transition {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+      opacity: 0;
+      background: radial-gradient(circle at 50% 50%, rgba(var(--optics-accent), 0.35), rgba(2, 6, 23, 0.72));
+      transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .cw-scene-transition.is-sweeping {
+      opacity: 1;
+    }
+
+    /* Dynamic Intelligent Light Cone / Caustic Beam inside Video Stage */
+    .optics-stage-beam {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+      background:
+        radial-gradient(520px circle at var(--optics-focus-x) var(--optics-focus-y), rgba(var(--optics-accent), var(--optics-intensity)), transparent 65%),
+        linear-gradient(125deg, rgba(255, 255, 255, 0.045) 0%, transparent 32%, transparent 72%, rgba(var(--optics-secondary), 0.04) 100%);
+      mix-blend-mode: screen;
+      transition: background 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease;
+    }
+
+    /* Subtle Anti-Reflective Optical Glass Coating Glare */
+    .optics-screen-glare {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background:
+        linear-gradient(112deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.015) 26%, transparent 27%),
+        radial-gradient(700px circle at var(--optics-mx) var(--optics-my), rgba(255, 255, 255, 0.04), transparent 45%);
+    }
+
+    /* Intelligent Phase Depth-of-Field (DoF) Focus States */
+    #cw-cinema-stage .cw-phase-target {
+      transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s ease, border-color 0.45s ease, box-shadow 0.45s ease;
+    }
+    #cw-cinema-stage[data-optics-phase="question"] #cw-question-block {
+      border-color: rgba(56, 189, 248, 0.55) !important;
+      box-shadow: 0 0 34px -10px rgba(56, 189, 248, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+    #cw-cinema-stage[data-optics-phase="question"] #cw-answers-section {
+      opacity: 0.62;
+      transform: scale(0.99);
+    }
+    #cw-cinema-stage[data-optics-phase="answers"] #cw-question-block {
+      opacity: 0.78;
+    }
+    #cw-cinema-stage[data-optics-phase="tip"] #cw-question-block,
+    #cw-cinema-stage[data-optics-phase="tip"] #cw-answers-section {
+      opacity: 0.8;
+    }
+
+    /* Kinetic Word-by-Word Typography */
+    .cw-word {
+      display: inline-block;
+      transition: color 0.18s ease, text-shadow 0.18s ease, transform 0.18s ease, opacity 0.2s ease;
+      margin-right: 0.26em;
+    }
+    .cw-word.is-upcoming {
+      opacity: 0.72;
+    }
+    .cw-word.is-spoken {
+      opacity: 1;
+      color: #f8fafc;
+    }
+    .cw-word.is-current {
+      opacity: 1;
+      color: #7dd3fc;
+      text-shadow: 0 0 16px rgba(56, 189, 248, 0.85), 0 0 32px rgba(59, 130, 246, 0.5);
+      transform: translateY(-1px) scale(1.03);
+    }
+
+    /* Sequential Answer Entrance & Kinetic Sweep */
+    @keyframes cinemaSlideReveal {
+      0% { opacity: 0; transform: translateX(-16px) scale(0.97); }
+      100% { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    .cw-answer-pill {
+      position: relative;
+      overflow: hidden;
+    }
+    .cw-answer-pill.is-entering {
+      animation: cinemaSlideReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .cw-answer-pill.is-spoken-now {
+      border-color: rgba(52, 211, 153, 0.85) !important;
+      background: linear-gradient(135deg, rgba(6, 78, 59, 0.75), rgba(15, 118, 110, 0.55)) !important;
+      box-shadow: 0 0 28px -6px rgba(52, 211, 153, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+      transform: translateX(4px);
+    }
+
+    /* Circular Cadence Focus Ring (Think / Repeat Aloud) */
+    .cw-cadence-hud {
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.78), rgba(30, 41, 59, 0.62));
+      backdrop-filter: blur(14px) saturate(165%);
+      -webkit-backdrop-filter: blur(14px) saturate(165%);
+      border: 1px solid rgba(var(--optics-accent), 0.45);
+      box-shadow: 0 12px 30px -10px rgba(var(--optics-accent), 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    }
+
+    /* Optical Museum Vitrine + Live 60fps Animated Scene Viewport */
+    .optics-vitrine {
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(var(--optics-accent), 0.2), transparent 68%),
+        linear-gradient(165deg, rgba(10, 17, 34, 0.74) 0%, rgba(4, 9, 20, 0.88) 100%);
+      backdrop-filter: blur(18px) saturate(170%);
+      -webkit-backdrop-filter: blur(18px) saturate(170%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow:
+        0 20px 44px -14px rgba(0, 0, 0, 0.85),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2),
+        inset 0 -22px 34px -18px rgba(var(--optics-accent), 0.3);
+    }
+    #cw-scene-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Expressive Studio Host Bay & Audio Spectrum */
+    .optics-avatar-bay {
+      background:
+        radial-gradient(circle at 50% 30%, rgba(var(--optics-accent), 0.14), transparent 68%),
+        linear-gradient(165deg, rgba(15, 23, 42, 0.54), rgba(4, 9, 20, 0.68));
+      backdrop-filter: blur(16px) saturate(160%);
+      -webkit-backdrop-filter: blur(16px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    }
+    .optics-prof-aura {
+      position: absolute;
+      width: 10.5rem;
+      height: 10.5rem;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(var(--optics-accent), 0.32) 0%, rgba(var(--optics-secondary), 0.1) 55%, transparent 72%);
+      filter: blur(10px);
+      opacity: 0.45;
+      transition: transform 0.4s ease, opacity 0.4s ease;
+      pointer-events: none;
+    }
+    .optics-prof-aura.is-speaking {
+      opacity: 1;
+      animation: opticsAuraPulse 1.4s ease-in-out infinite;
+    }
+    @keyframes opticsAuraPulse {
+      0%, 100% { transform: scale(0.95); opacity: 0.72; }
+      50% { transform: scale(1.12); opacity: 1; }
+    }
+
+    /* Studio Host Expressive Motion */
+    @keyframes hostBreathe {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-2.5px); }
+    }
+    @keyframes hostHeadSpeak {
+      0%, 100% { transform: rotate(0deg) translateY(0px); }
+      25% { transform: rotate(-1.6deg) translateY(-1.5px); }
+      55% { transform: rotate(1.4deg) translateY(0.5px); }
+      80% { transform: rotate(-0.8deg) translateY(-1px); }
+    }
+    .prof-body-breathe {
+      animation: hostBreathe 3.8s ease-in-out infinite;
+    }
+    .prof-head-group {
+      transform-origin: 100px 124px;
+      transition: transform 0.3s ease;
+    }
+    .prof-head-group.is-speaking {
+      animation: hostHeadSpeak 1.9s ease-in-out infinite;
+    }
+
+    /* Seekable Cinema Video Scrubber */
+    .cw-scrubber-wrap {
+      position: relative;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+    .cw-scrubber-track {
+      position: relative;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.22);
+      overflow: visible;
+      transition: height 0.18s ease;
+    }
+    .cw-scrubber-wrap:hover .cw-scrubber-track {
+      height: 8px;
+    }
+    .cw-scrubber-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgb(var(--optics-accent)), #818cf8, #34d399);
+      box-shadow: 0 0 14px rgba(var(--optics-accent), 0.75);
+      transition: width 0.16s linear;
+    }
+    .cw-scrubber-thumb {
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 2.5px solid rgb(var(--optics-accent));
+      box-shadow: 0 0 12px rgba(var(--optics-accent), 0.9);
+      transform: translate(-50%, -50%) scale(0.85);
+      transition: transform 0.18s ease, left 0.16s linear;
+      pointer-events: none;
+    }
+    .cw-scrubber-wrap:hover .cw-scrubber-thumb {
+      transform: translate(-50%, -50%) scale(1.1);
+    }
+    .cw-chapter-tick {
+      position: absolute;
+      top: -2px;
+      width: 2px;
+      height: 10px;
+      background: rgba(255, 255, 255, 0.45);
+      border-radius: 1px;
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    /* Optical Voice Resonance Wave Bars */
+    .optics-voice-wave {
+      display: inline-flex;
+      align-items: center;
+      gap: 2.5px;
+      height: 14px;
+    }
+    .optics-voice-wave span {
+      display: block;
+      width: 2.5px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(var(--optics-accent), 0.85);
+      transition: height 0.2s ease, opacity 0.2s ease;
+      opacity: 0.45;
+    }
+    .optics-voice-wave.is-speaking span {
+      opacity: 1;
+      animation: opticsWaveBar 0.65s ease-in-out infinite alternate;
+    }
+    .optics-voice-wave.is-speaking span:nth-child(2) { animation-delay: 0.12s; }
+    .optics-voice-wave.is-speaking span:nth-child(3) { animation-delay: 0.24s; }
+    .optics-voice-wave.is-speaking span:nth-child(4) { animation-delay: 0.08s; }
+    .optics-voice-wave.is-speaking span:nth-child(5) { animation-delay: 0.2s; }
+    @keyframes opticsWaveBar {
+      0% { height: 4px; }
+      100% { height: 14px; }
+    }
+
+    /* Optical Phase Timeline Pills */
+    .optics-phase-step {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.6rem;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 600;
+      color: rgba(148, 163, 184, 0.85);
+      background: rgba(15, 23, 42, 0.56);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      cursor: pointer;
+      transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .optics-phase-step:hover {
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+    .optics-phase-step.is-active {
+      color: #ffffff;
+      background: rgba(var(--optics-accent), 0.3);
+      border-color: rgba(var(--optics-accent), 0.8);
+      box-shadow: 0 0 18px -4px rgba(var(--optics-accent), 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    }
+    .optics-phase-step.is-done {
+      color: #a7f3d0;
+      background: rgba(16, 185, 129, 0.18);
+      border-color: rgba(52, 211, 153, 0.45);
+    }
+
     .chalk-font {
       font-family: 'Patrick Hand', 'Caveat', -apple-system, BlinkMacSystemFont, cursive, sans-serif;
     }
@@ -113,14 +671,14 @@
       text-shadow: 0 0 2px rgba(103, 232, 249, 0.6), 1px 1px 2px rgba(0, 0, 0, 0.7);
     }
     @keyframes mouthTalk {
-      0%, 100% { transform: scaleY(0.2) scaleX(0.9); }
-      25% { transform: scaleY(1.3) scaleX(1.1); }
-      50% { transform: scaleY(0.4) scaleX(0.85); }
-      75% { transform: scaleY(1.4) scaleX(1.15); }
+      0%, 100% { transform: scaleY(0.25) scaleX(0.92); }
+      25% { transform: scaleY(1.35) scaleX(1.12); }
+      50% { transform: scaleY(0.45) scaleX(0.86); }
+      75% { transform: scaleY(1.45) scaleX(1.16); }
     }
     .mouth-talking {
       transform-origin: 100px 104px;
-      animation: mouthTalk 0.22s infinite ease-in-out;
+      animation: mouthTalk 0.2s infinite ease-in-out;
     }
     @keyframes eyeBlink {
       0%, 93%, 100% { transform: scaleY(1); }
@@ -137,48 +695,91 @@
     }
     @keyframes batonPoint {
       0%, 100% { transform: rotate(0deg); }
-      35% { transform: rotate(-10deg); }
+      35% { transform: rotate(-11deg); }
       70% { transform: rotate(4deg); }
-      85% { transform: rotate(-6deg); }
+      85% { transform: rotate(-7deg); }
     }
     .baton-pointing {
       transform-origin: 55px 145px;
-      animation: batonPoint 2.4s infinite ease-in-out;
+      animation: batonPoint 2.2s infinite ease-in-out;
     }
     @keyframes floatArtifact {
       0%, 100% { transform: translateY(0px) rotate(0deg); }
-      50% { transform: translateY(-7px) rotate(1deg); }
+      50% { transform: translateY(-5px) rotate(0.6deg); }
     }
     .artifact-float {
       animation: floatArtifact 4s ease-in-out infinite;
     }
     @keyframes answerPulseShake {
       0% { transform: scale(1) translateX(0); }
-      15% { transform: scale(1.025) translateX(-3px); }
-      30% { transform: scale(1.025) translateX(3px); }
-      45% { transform: scale(1.015) translateX(-2px); }
-      60% { transform: scale(1.01) translateX(2px); }
-      75% { transform: scale(1.005) translateX(-1px); }
+      15% { transform: scale(1.02) translateX(-2px); }
+      30% { transform: scale(1.02) translateX(2px); }
+      50% { transform: scale(1.01) translateX(0); }
       100% { transform: scale(1) translateX(0); }
     }
     .answer-highlight-active {
-      animation: answerPulseShake 0.65s ease-in-out;
+      animation: answerPulseShake 0.55s ease-in-out;
       border-color: #34d399 !important;
-      background-color: rgba(6, 78, 59, 0.6) !important;
-      box-shadow: 0 0 16px rgba(52, 211, 153, 0.4) !important;
+      background-color: rgba(6, 78, 59, 0.68) !important;
+      box-shadow: 0 0 26px rgba(52, 211, 153, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
     }
     @keyframes tipRevealFade {
       0% { opacity: 0; transform: translateY(14px) scale(0.97); }
       100% { opacity: 1; transform: translateY(0) scale(1); }
     }
     .tip-reveal-active {
-      animation: tipRevealFade 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      animation: tipRevealFade 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
       border-color: #f59e0b !important;
-      box-shadow: 0 0 22px rgba(245, 158, 11, 0.35) !important;
+      box-shadow: 0 0 28px rgba(245, 158, 11, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
     }
     .question-highlight-active {
-      text-shadow: 0 0 6px rgba(255, 255, 255, 0.9), 0 0 18px rgba(96, 165, 250, 0.6) !important;
+      text-shadow: 0 0 8px rgba(255, 255, 255, 0.9), 0 0 22px rgba(96, 165, 250, 0.72) !important;
+    }
+
+    /* Reduced Motion & Minimal Optics Mode */
+    body.optics-minimal .optics-orb,
+    body.optics-minimal .artifact-float,
+    body.optics-minimal .optics-prof-aura.is-speaking,
+    body.optics-minimal .optics-voice-wave.is-speaking span,
+    body.optics-minimal .prof-body-breathe,
+    body.optics-minimal .prof-head-group.is-speaking {
+      animation: none !important;
+    }
+    body.optics-minimal .optics-stage-beam,
+    body.optics-minimal .optics-screen-glare {
+      opacity: 0.25;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .optics-orb,
+      .artifact-float,
+      .optics-prof-aura.is-speaking,
+      .optics-voice-wave.is-speaking span,
+      .prof-body-breathe,
+      .prof-head-group.is-speaking,
+      .baton-pointing,
+      .eye-blinking,
+      .mouth-talking,
+      .answer-highlight-active,
+      .tip-reveal-active {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+      .glass-surface,
+      .glass-elevated,
+      .glass-header,
+      .glass-inset,
+      .glass-modal-panel,
+      .glass-dock,
+      .optics-card-face {
+        background: rgba(15, 23, 42, 0.96) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
     }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white relative">

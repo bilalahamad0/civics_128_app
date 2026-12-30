@@ -1,4 +1,4 @@
-const CACHE_NAME = 'civics-128-v4.0-mobile-multilingual';
+const CACHE_NAME = 'civics-128-v4.2-cinema-video';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
