@@ -40,6 +40,7 @@
       speechRate: 1.0,
       speechVoice: null,
       soundFx: true,
+      opticsMode: 'intelligent', // 'intelligent' | 'minimal'
       lastUpdated: '2026-10-23'
     };
 
@@ -121,6 +122,7 @@
         lastDeckFilter: String(appState.lastDeckFilter || 'all'),
         speechRate: Number(appState.speechRate) || 1.0,
         soundFx: appState.soundFx !== false,
+        opticsMode: appState.opticsMode || 'intelligent',
         lastUpdated: new Date().toISOString()
       };
 
@@ -153,6 +155,7 @@
       appState.speechRate = 1.0;
       appState.speechVoice = null;
       appState.soundFx = true;
+      appState.opticsMode = 'intelligent';
       appState.lastUpdated = new Date().toISOString().slice(0, 10);
     }
 
@@ -204,6 +207,147 @@
       appState.streakCount = appState.streakCount || 1;
       appState.longestStreak = appState.longestStreak || appState.streakCount || 1;
       appState.lastPracticeDate = appState.lastPracticeDate || '';
+      appState.opticsMode = appState.opticsMode || 'intelligent';
+      applyOpticsMode(appState.opticsMode);
+    }
+
+    // ==================== OPTICS INTELLIGENT MODEL ENGINE ====================
+    const OPTICS_PROFILES = {
+      default: { accent: '59, 130, 246', secondary: '99, 102, 241', tertiary: '16, 185, 129', fx: '50%', fy: '30%', intensity: '0.22' },
+      gov: { accent: '59, 130, 246', secondary: '99, 102, 241', tertiary: '56, 189, 248', fx: '46%', fy: '28%', intensity: '0.24' },
+      hist: { accent: '245, 158, 11', secondary: '225, 29, 72', tertiary: '99, 102, 241', fx: '50%', fy: '32%', intensity: '0.23' },
+      sym: { accent: '20, 184, 166', secondary: '56, 189, 248', tertiary: '59, 130, 246', fx: '52%', fy: '30%', intensity: '0.24' },
+      state: { accent: '16, 185, 129', secondary: '234, 179, 8', tertiary: '59, 130, 246', fx: '48%', fy: '32%', intensity: '0.25' },
+      exempt: { accent: '234, 179, 8', secondary: '99, 102, 241', tertiary: '16, 185, 129', fx: '48%', fy: '30%', intensity: '0.24' },
+      challenge: { accent: '239, 68, 68', secondary: '99, 102, 241', tertiary: '59, 130, 246', fx: '50%', fy: '28%', intensity: '0.24' },
+      readiness: { accent: '16, 185, 129', secondary: '59, 130, 246', tertiary: '99, 102, 241', fx: '50%', fy: '30%', intensity: '0.22' }
+    };
+
+    const OPTICS_VIDEO_PHASES = {
+      idle: { accent: '59, 130, 246', secondary: '99, 102, 241', fx: '48%', fy: '34%', intensity: '0.18', label: 'Optics: Ready' },
+      question: { accent: '56, 189, 248', secondary: '59, 130, 246', fx: '34%', fy: '26%', intensity: '0.28', label: 'Optics: Focus • Question' },
+      gap1: { accent: '99, 102, 241', secondary: '56, 189, 248', fx: '45%', fy: '36%', intensity: '0.20', label: 'Optics: Reflect Pause' },
+      answers: { accent: '16, 185, 129', secondary: '20, 184, 166', fx: '36%', fy: '52%', intensity: '0.30', label: 'Optics: Highlight • Oral Key' },
+      gap2: { accent: '20, 184, 166', secondary: '59, 130, 246', fx: '48%', fy: '48%', intensity: '0.22', label: 'Optics: Practice Aloud' },
+      tip: { accent: '245, 158, 11', secondary: '234, 179, 8', fx: '36%', fy: '74%', intensity: '0.28', label: 'Optics: Prism • Study Tip' },
+      'pop-quiz': { accent: '139, 92, 246', secondary: '99, 102, 241', fx: '36%', fy: '44%', intensity: '0.30', label: 'Optics: Pop Quiz Focus' },
+      paused: { accent: '148, 163, 184', secondary: '99, 102, 241', fx: '50%', fy: '36%', intensity: '0.14', label: 'Optics: Paused' },
+      completed: { accent: '16, 185, 129', secondary: '59, 130, 246', fx: '50%', fy: '36%', intensity: '0.24', label: 'Optics: Lesson Complete' }
+    };
+
+    function applyOpticsMode(mode) {
+      const m = (mode === 'minimal') ? 'minimal' : 'intelligent';
+      document.body?.classList.toggle('optics-minimal', m === 'minimal');
+      const sel = document.getElementById('setting-optics-mode');
+      if (sel) sel.value = m;
+    }
+
+    function resolveQuestionOpticsProfile(q) {
+      if (!q) return OPTICS_PROFILES.default;
+      if (q.isStateSpecific) return OPTICS_PROFILES.state;
+      if (q.is6520) return OPTICS_PROFILES.exempt;
+      if (q.category === 'American History') return OPTICS_PROFILES.hist;
+      if (q.category === 'Symbols & Holidays') return OPTICS_PROFILES.sym;
+      return OPTICS_PROFILES.gov;
+    }
+
+    function applyOpticsVariables(profile) {
+      const root = document.documentElement;
+      if (!root || !profile) return;
+      if (profile.accent) root.style.setProperty('--optics-accent', profile.accent);
+      if (profile.secondary) root.style.setProperty('--optics-secondary', profile.secondary);
+      if (profile.tertiary) root.style.setProperty('--optics-tertiary', profile.tertiary);
+      if (profile.fx) root.style.setProperty('--optics-focus-x', profile.fx);
+      if (profile.fy) root.style.setProperty('--optics-focus-y', profile.fy);
+      if (profile.intensity) root.style.setProperty('--optics-intensity', profile.intensity);
+    }
+
+    function updateOpticsAtmosphere(explicitQuestion = null) {
+      if (appState.opticsMode === 'minimal') {
+        applyOpticsVariables(OPTICS_PROFILES.default);
+        return;
+      }
+      const tab = appState.activeTab || 'study';
+      if (tab === 'challenge') {
+        applyOpticsVariables(OPTICS_PROFILES.challenge);
+        return;
+      }
+      if (tab === 'readiness') {
+        applyOpticsVariables(OPTICS_PROFILES.readiness);
+        return;
+      }
+      if (tab === 'coursework') {
+        const q = explicitQuestion || CIVICS_QUESTIONS[appState.courseworkLessonIndex || 0];
+        applyOpticsVariables(resolveQuestionOpticsProfile(q));
+        return;
+      }
+      const q = explicitQuestion || (typeof currentDeck !== 'undefined' && currentDeck[currentCardIndex]) || CIVICS_QUESTIONS[0];
+      applyOpticsVariables(resolveQuestionOpticsProfile(q));
+    }
+
+    function setVideoOpticsPhase(phase, isSpeaking = false) {
+      const stage = document.getElementById('cw-cinema-stage');
+      const statusText = document.getElementById('cw-optics-status-text');
+      const waveEl = document.getElementById('cw-optics-voice-wave');
+      const auraEl = document.getElementById('cw-prof-aura');
+      const timeline = document.getElementById('cw-optics-timeline');
+
+      const phaseKey = OPTICS_VIDEO_PHASES[phase] ? phase : 'idle';
+      const pConf = OPTICS_VIDEO_PHASES[phaseKey];
+
+      if (stage) {
+        stage.setAttribute('data-optics-phase', phaseKey);
+      }
+      if (statusText) {
+        statusText.textContent = pConf.label;
+      }
+      if (waveEl) {
+        waveEl.classList.toggle('is-speaking', !!isSpeaking);
+      }
+      if (auraEl) {
+        auraEl.classList.toggle('is-speaking', !!isSpeaking);
+      }
+
+      if (appState.opticsMode !== 'minimal') {
+        const root = document.documentElement;
+        root.style.setProperty('--optics-accent', pConf.accent);
+        root.style.setProperty('--optics-secondary', pConf.secondary);
+        root.style.setProperty('--optics-focus-x', pConf.fx);
+        root.style.setProperty('--optics-focus-y', pConf.fy);
+        root.style.setProperty('--optics-intensity', pConf.intensity);
+      }
+
+      if (timeline) {
+        const order = ['question', 'gap1', 'answers', 'gap2', 'tip'];
+        const activeIdx = order.indexOf(phaseKey);
+        timeline.querySelectorAll('.optics-phase-step').forEach((step) => {
+          const sPhase = step.getAttribute('data-phase');
+          const sIdx = order.indexOf(sPhase);
+          step.classList.toggle('is-active', sPhase === phaseKey);
+          step.classList.toggle('is-done', phaseKey === 'completed' || (activeIdx !== -1 && sIdx !== -1 && sIdx < activeIdx));
+        });
+      }
+    }
+
+    function initOpticsPointerTracking() {
+      const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReduced) return;
+      let rafId = null;
+      let lastX = '50%';
+      let lastY = '25%';
+
+      window.addEventListener('pointermove', (e) => {
+        if (appState.opticsMode === 'minimal' || e.pointerType === 'touch') return;
+        lastX = `${Math.round((e.clientX / Math.max(window.innerWidth, 1)) * 100)}%`;
+        lastY = `${Math.round((e.clientY / Math.max(window.innerHeight, 1)) * 100)}%`;
+        if (!rafId) {
+          rafId = requestAnimationFrame(() => {
+            document.documentElement.style.setProperty('--optics-mx', lastX);
+            document.documentElement.style.setProperty('--optics-my', lastY);
+            rafId = null;
+          });
+        }
+      }, { passive: true });
     }
 
     // Dynamic State Question Resolver
@@ -474,11 +618,11 @@
       const container = document.getElementById('toast-container');
       if (!container) return;
       const toast = document.createElement('div');
-      const bg = type === 'success' ? 'bg-emerald-950 border-emerald-500 text-emerald-200' :
-                 type === 'error' ? 'bg-rose-950 border-rose-500 text-rose-200' :
-                 type === 'warn' ? 'bg-amber-950 border-amber-500 text-amber-200' :
-                 'bg-slate-900 border-blue-500 text-blue-200';
-      toast.className = `p-3.5 rounded-2xl border shadow-2xl text-xs font-semibold flex items-center space-x-2 transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto ${bg}`;
+      const bg = type === 'success' ? 'bg-emerald-950/80 border-emerald-400/60 text-emerald-100' :
+                 type === 'error' ? 'bg-rose-950/80 border-rose-400/60 text-rose-100' :
+                 type === 'warn' ? 'bg-amber-950/80 border-amber-400/60 text-amber-100' :
+                 'bg-slate-900/80 border-blue-400/60 text-blue-100';
+      toast.className = `p-3.5 rounded-2xl border backdrop-blur-xl shadow-2xl text-xs font-semibold flex items-center space-x-2 transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto ${bg}`;
       toast.innerHTML = `<span>${type === 'success' ? '✓' : type === 'error' ? '✗' : 'ℹ'}</span><span>${message}</span>`;
       container.appendChild(toast);
       requestAnimationFrame(() => {
@@ -575,8 +719,8 @@
           starList.innerHTML = starred.map(q => {
             const rq = getResolvedQuestion(q, appState.selectedState);
             return `
-            <div class="flex items-center justify-between p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-amber-500/40 cursor-pointer" onclick="jumpToFlashcard(${q.id})">
-              <span class="truncate text-slate-200">#${q.id}. ${rq.question}</span>
+            <div class="glass-inset flex items-center justify-between p-2.5 rounded-xl border hover:border-amber-400/50 cursor-pointer transition" onclick="jumpToFlashcard(${q.id})">
+              <span class="truncate text-slate-100">#${q.id}. ${rq.question}</span>
               <span class="text-amber-400 font-bold ml-2 shrink-0">★</span>
             </div>`;
           }).join('');
@@ -597,9 +741,9 @@
             if (!q) return '';
             const rq = getResolvedQuestion(q, appState.selectedState);
             return `
-            <div class="flex items-center justify-between p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-rose-500/40 cursor-pointer" onclick="jumpToFlashcard(${q.id})">
-              <span class="truncate text-slate-200">#${q.id}. ${rq.question}</span>
-              <span class="text-rose-400 font-bold text-[10px] ml-2 shrink-0 bg-rose-950/60 px-1.5 py-0.5 rounded">${appState.missedCounts[id]}x missed</span>
+            <div class="glass-inset flex items-center justify-between p-2.5 rounded-xl border hover:border-rose-400/50 cursor-pointer transition" onclick="jumpToFlashcard(${q.id})">
+              <span class="truncate text-slate-100">#${q.id}. ${rq.question}</span>
+              <span class="text-rose-300 font-bold text-[10px] ml-2 shrink-0 bg-rose-950/70 border border-rose-500/30 px-1.5 py-0.5 rounded">${appState.missedCounts[id]}x missed</span>
             </div>`;
           }).join('');
         }
@@ -635,7 +779,7 @@
       Object.keys(tabViews).forEach(id => {
         if (tabViews[id]) tabViews[id].classList.add('hidden');
         if (tabButtons[id]) {
-          tabButtons[id].className = 'tab-btn px-4 py-3 font-semibold text-sm rounded-t-xl transition flex items-center gap-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 shrink-0';
+          tabButtons[id].className = 'tab-btn px-4 py-3 font-semibold text-sm rounded-t-xl transition flex items-center gap-2 border-b-2 border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/5 shrink-0';
         }
       });
 
@@ -652,16 +796,18 @@
 
       if (tabViews[tabId]) tabViews[tabId].classList.remove('hidden');
       if (tabButtons[tabId]) {
-        tabButtons[tabId].className = 'tab-btn px-4 py-3 font-semibold text-sm rounded-t-xl transition flex items-center gap-2 border-b-2 border-blue-500 text-blue-400 bg-slate-800/60 shrink-0';
+        tabButtons[tabId].className = 'tab-btn px-4 py-3 font-semibold text-sm rounded-t-xl transition flex items-center gap-2 border-b-2 border-blue-400 text-blue-300 bg-white/10 backdrop-blur-md shrink-0';
       }
 
       appState.activeTab = tabId;
       saveState();
+      updateOpticsAtmosphere();
 
       if (tabId === 'readiness') {
         updateTopStats();
       } else if (tabId === 'coursework') {
         initCourseworkView();
+        startCinemaMotionLoop();
       }
     }
 
@@ -748,6 +894,9 @@
       appState.currentCardIndex = currentCardIndex;
       appState.lastCardId = q.id;
       saveState();
+      if (appState.activeTab === 'study') {
+        updateOpticsAtmosphere(q);
+      }
 
       isFlipped = false;
       const flipper = document.getElementById('flashcard-flipper');
@@ -945,10 +1094,10 @@
       if (masterBtn) {
         if (appState.mastered[q.id]) {
           masterBtn.innerHTML = '<span>✅ Mastered</span>';
-          masterBtn.className = 'px-3 py-1.5 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-500/60 text-xs font-semibold transition flex items-center gap-1.5';
+          masterBtn.className = 'px-3 py-1.5 rounded-xl bg-emerald-950/80 text-emerald-200 border border-emerald-400/60 text-xs font-semibold transition flex items-center gap-1.5 backdrop-blur-md';
         } else {
           masterBtn.innerHTML = '<span>✓ Mark Mastered</span>';
-          masterBtn.className = 'px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 hover:text-emerald-400 border border-slate-700 hover:border-emerald-600/50 text-xs font-semibold transition flex items-center gap-1.5';
+          masterBtn.className = 'glass-btn px-3 py-1.5 rounded-xl text-slate-200 hover:text-emerald-300 border hover:border-emerald-400/50 text-xs font-semibold transition flex items-center gap-1.5';
         }
       }
 
@@ -1094,17 +1243,17 @@
         const missCount = appState.missedCounts[q.id] || 0;
         const isCurrent = q.id === curId;
 
-        let statusClass = 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700';
+        let statusClass = 'glass-pill text-slate-300 hover:text-white hover:border-blue-400/50';
         let icon = '';
 
         if (isMastered) {
-          statusClass = 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300 font-semibold';
+          statusClass = 'bg-emerald-950/75 border-emerald-400/50 text-emerald-200 font-semibold backdrop-blur-sm';
           icon = '✓';
         } else if (missCount > 0) {
-          statusClass = 'bg-rose-950/70 border-rose-500/50 text-rose-300 font-bold';
+          statusClass = 'bg-rose-950/75 border-rose-400/50 text-rose-200 font-bold backdrop-blur-sm';
           icon = '⚠️';
         } else if (isStarred) {
-          statusClass = 'bg-amber-950/70 border-amber-500/50 text-amber-300';
+          statusClass = 'bg-amber-950/75 border-amber-400/50 text-amber-200 backdrop-blur-sm';
           icon = '★';
         }
 
@@ -1167,7 +1316,7 @@
         loadCourseworkLesson(appState.courseworkLessonIndex || 0, wasPlaying);
       }
       if (document.getElementById('subview-catalog') && !document.getElementById('subview-catalog').classList.contains('hidden')) {
-        renderCatalogList();
+        renderCatalog();
       }
 
       if (!silent) {
@@ -1242,16 +1391,16 @@
     const subviewCatalog = document.getElementById('subview-catalog');
 
     btnModeFlashcards?.addEventListener('click', () => {
-      btnModeFlashcards.className = 'px-4 py-2 text-sm font-semibold rounded-xl bg-blue-600 text-white shadow-md shadow-blue-900/30 transition';
-      btnModeCatalog.className = 'px-4 py-2 text-sm font-semibold rounded-xl bg-slate-800 text-slate-300 hover:text-white transition';
+      btnModeFlashcards.className = 'px-4 py-2 text-sm font-semibold rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-900/40 border border-white/20 transition';
+      btnModeCatalog.className = 'glass-btn px-4 py-2 text-sm font-semibold rounded-xl border text-slate-200 hover:text-white transition';
       subviewFlashcards.classList.remove('hidden');
       subviewCatalog.classList.add('hidden');
       updateFlashcardView();
     });
 
     btnModeCatalog?.addEventListener('click', () => {
-      btnModeCatalog.className = 'px-4 py-2 text-sm font-semibold rounded-xl bg-blue-600 text-white shadow-md shadow-blue-900/30 transition';
-      btnModeFlashcards.className = 'px-4 py-2 text-sm font-semibold rounded-xl bg-slate-800 text-slate-300 hover:text-white transition';
+      btnModeCatalog.className = 'px-4 py-2 text-sm font-semibold rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-900/40 border border-white/20 transition';
+      btnModeFlashcards.className = 'glass-btn px-4 py-2 text-sm font-semibold rounded-xl border text-slate-200 hover:text-white transition';
       subviewCatalog.classList.remove('hidden');
       subviewFlashcards.classList.add('hidden');
       renderCatalog();
@@ -1314,7 +1463,7 @@
         const lang = appState.studyLanguage || 'en';
         const transData = (typeof CIVICS_TRANSLATIONS !== 'undefined' && CIVICS_TRANSLATIONS) ? CIVICS_TRANSLATIONS[String(q.id)] : null;
         const transBlock = (lang !== 'en' && transData && transData[lang])
-          ? `<div class="p-2.5 rounded-xl bg-slate-950 border border-indigo-500/30 text-xs text-indigo-200 mt-2">
+          ? `<div class="glass-inset p-2.5 rounded-xl border border-indigo-400/30 text-xs text-indigo-200 mt-2">
               <div class="font-bold flex items-center gap-1.5 text-indigo-300 mb-0.5">
                 <span>${lang === 'es' ? '🇲🇽' : '🇮🇳'}</span>
                 <span>${lang === 'es' ? 'Traducción Conceptual (Español):' : 'अवधारणा अनुवाद (हिन्दी):'}</span>
@@ -1325,13 +1474,13 @@
           : '';
 
         return `
-        <div class="p-4 rounded-2xl bg-slate-900 border ${isMastered ? 'border-emerald-500/40' : 'border-slate-800'} hover:border-slate-700 transition space-y-3">
+        <div class="glass-surface p-4 rounded-2xl border ${isMastered ? '!border-emerald-400/45' : ''} hover:border-blue-400/40 transition space-y-3">
           <div class="flex items-start justify-between gap-3">
             <div class="space-y-1">
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-950 text-blue-300 border border-blue-500/30">#${q.id}</span>
-                <span class="text-xs text-slate-400 font-medium">${q.subcategory}</span>
-                ${q.is6520 ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-600/40">★ 65/20</span>' : ''}
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-950/80 text-blue-200 border border-blue-400/35">#${q.id}</span>
+                <span class="text-xs text-slate-300 font-medium">${q.subcategory}</span>
+                ${q.is6520 ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/80 text-amber-200 border border-amber-500/40">★ 65/20</span>' : ''}
                 ${troublePill}
                 ${originPill}
                 ${statePill}
@@ -1340,20 +1489,20 @@
               ${transBlock}
             </div>
             <div class="flex items-center space-x-1 shrink-0">
-              <button onclick="toggleStar(${q.id})" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 ${isStarred ? 'text-amber-400' : 'text-slate-400'} transition" title="Star question">
+              <button onclick="toggleStar(${q.id})" class="glass-btn p-2 rounded-xl border ${isStarred ? 'text-amber-400' : 'text-slate-300'} transition" title="Star question">
                 ★
               </button>
-              <button onclick="toggleMastered(${q.id})" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 ${isMastered ? 'text-emerald-400' : 'text-slate-400'} transition" title="Mark mastered">
+              <button onclick="toggleMastered(${q.id})" class="glass-btn p-2 rounded-xl border ${isMastered ? 'text-emerald-400' : 'text-slate-300'} transition" title="Mark mastered">
                 ${isMastered ? '✅' : '✓'}
               </button>
-              <button onclick="jumpToFlashcard(${q.id})" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition" title="Study in flashcards">
+              <button onclick="jumpToFlashcard(${q.id})" class="px-3 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold border border-white/15 transition" title="Study in flashcards">
                 Card →
               </button>
             </div>
           </div>
 
           <!-- Answers -->
-          <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800/80 text-xs space-y-1">
+          <div class="glass-inset p-3 rounded-xl border text-xs space-y-1">
             <div class="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">USCIS Official Accepted Answers:</div>
             <ul class="space-y-1 text-slate-200">
               ${q.answers.map(ans => `<li class="flex items-start gap-1.5"><span class="text-emerald-400 shrink-0 font-bold">•</span><span>${ans}</span></li>`).join('')}
@@ -1392,9 +1541,9 @@
       if (btn) {
         btn.addEventListener('click', () => {
           document.querySelectorAll('.cat-filter-btn').forEach(b => {
-            b.className = 'cat-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white';
+            b.className = 'cat-filter-btn glass-pill px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white border';
           });
-          btn.className = 'cat-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 text-white';
+          btn.className = 'cat-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 text-white shadow-sm';
           catalogFilterType = catFilterButtons[btnId];
           renderCatalog();
         });
@@ -1416,9 +1565,9 @@
     document.querySelectorAll('.btn-qcount').forEach(btn => {
       btn.addEventListener('click', (e) => {
         document.querySelectorAll('.btn-qcount').forEach(b => {
-          b.className = 'btn-qcount p-3 rounded-xl bg-slate-800 border border-slate-700 text-sm font-semibold text-white hover:bg-slate-700';
+          b.className = 'btn-qcount glass-btn p-3 rounded-xl border text-sm font-semibold text-white';
         });
-        e.currentTarget.className = 'btn-qcount p-3 rounded-xl bg-blue-600 border border-blue-500 text-sm font-semibold text-white';
+        e.currentTarget.className = 'btn-qcount p-3 rounded-xl bg-blue-600 border border-blue-400/60 text-sm font-semibold text-white shadow-md shadow-blue-900/40';
         quizSelectedCount = Number(e.currentTarget.dataset.count);
       });
     });
@@ -1501,7 +1650,7 @@
 
         const container = document.getElementById('quiz-options-container');
         container.innerHTML = opts.map((opt, i) => `
-          <button type="button" class="quiz-opt-btn w-full text-left p-4 rounded-2xl bg-slate-950 border border-slate-800 hover:border-blue-500/60 hover:bg-slate-900 text-sm font-semibold text-slate-200 transition flex items-center justify-between" data-val="${opt.replace(/"/g, '&quot;')}">
+          <button type="button" class="quiz-opt-btn glass-btn w-full text-left p-4 rounded-2xl border hover:border-blue-400/60 text-sm font-semibold text-slate-100 transition flex items-center justify-between" data-val="${opt.replace(/"/g, '&quot;')}">
             <span>${String.fromCharCode(65 + i)}. ${opt}</span>
             <span class="opt-icon text-base"></span>
           </button>
@@ -1536,24 +1685,24 @@
 
       btns.forEach(b => {
         if (b.dataset.val === q.primaryAnswer) {
-          b.className = 'quiz-opt-btn w-full text-left p-4 rounded-2xl bg-emerald-950 border-2 border-emerald-500 text-sm font-semibold text-emerald-200 transition flex items-center justify-between';
+          b.className = 'quiz-opt-btn w-full text-left p-4 rounded-2xl bg-emerald-950/75 backdrop-blur-md border-2 border-emerald-400 text-sm font-semibold text-emerald-100 transition flex items-center justify-between';
           b.querySelector('.opt-icon').textContent = '✓';
         } else if (b.dataset.val === chosenOpt && !isCorrect) {
-          b.className = 'quiz-opt-btn w-full text-left p-4 rounded-2xl bg-rose-950 border-2 border-rose-500 text-sm font-semibold text-rose-200 transition flex items-center justify-between';
+          b.className = 'quiz-opt-btn w-full text-left p-4 rounded-2xl bg-rose-950/75 backdrop-blur-md border-2 border-rose-400 text-sm font-semibold text-rose-100 transition flex items-center justify-between';
           b.querySelector('.opt-icon').textContent = '✗';
         } else {
-          b.className = 'quiz-opt-btn w-full text-left p-4 rounded-2xl bg-slate-950/60 border border-slate-800 text-sm text-slate-500 transition flex items-center justify-between opacity-50';
+          b.className = 'quiz-opt-btn glass-inset w-full text-left p-4 rounded-2xl border text-sm text-slate-400 transition flex items-center justify-between opacity-55';
         }
       });
 
       const fb = document.getElementById('quiz-feedback-box');
       fb.classList.remove('hidden');
       if (isCorrect) {
-        fb.className = 'p-4 rounded-2xl border border-emerald-500/40 bg-emerald-950/40 text-sm space-y-1';
-        document.getElementById('quiz-feedback-verdict').innerHTML = '<span class="text-emerald-400 text-base">✓ Correct!</span>';
+        fb.className = 'p-4 rounded-2xl border border-emerald-400/50 bg-emerald-950/45 backdrop-blur-md text-sm space-y-1';
+        document.getElementById('quiz-feedback-verdict').innerHTML = '<span class="text-emerald-300 text-base">✓ Correct!</span>';
       } else {
-        fb.className = 'p-4 rounded-2xl border border-rose-500/40 bg-rose-950/40 text-sm space-y-1';
-        document.getElementById('quiz-feedback-verdict').innerHTML = `<span class="text-rose-400 text-base">✗ Incorrect.</span> <span class="text-slate-300 font-normal">Accepted: <strong>${q.primaryAnswer}</strong></span>`;
+        fb.className = 'p-4 rounded-2xl border border-rose-400/50 bg-rose-950/45 backdrop-blur-md text-sm space-y-1';
+        document.getElementById('quiz-feedback-verdict').innerHTML = `<span class="text-rose-300 text-base">✗ Incorrect.</span> <span class="text-slate-200 font-normal">Accepted: <strong>${q.primaryAnswer}</strong></span>`;
       }
       document.getElementById('quiz-feedback-explanation').textContent = `💡 ${q.explanation}`;
 
@@ -1628,14 +1777,14 @@
       const breakdown = document.getElementById('quiz-breakdown-list');
       if (breakdown) {
         breakdown.innerHTML = quizUserAnswers.map((item, idx) => `
-          <div class="p-3 rounded-xl bg-slate-950 border ${item.isCorrect ? 'border-emerald-500/30' : 'border-rose-500/30'} flex items-start justify-between gap-3">
+          <div class="glass-inset p-3 rounded-xl border ${item.isCorrect ? '!border-emerald-400/35' : '!border-rose-400/35'} flex items-start justify-between gap-3">
             <div>
               <div class="font-bold text-white">#${item.q.id}. ${item.q.question}</div>
               <div class="text-xs ${item.isCorrect ? 'text-emerald-400' : 'text-rose-400'} mt-1">
                 Your Answer: ${item.chosen} ${item.isCorrect ? '✓' : `(Correct: ${item.q.primaryAnswer})`}
               </div>
             </div>
-            <button onclick="jumpToFlashcard(${item.q.id})" class="px-2.5 py-1 rounded-lg bg-slate-800 text-blue-400 hover:text-white text-[11px] font-semibold shrink-0">
+            <button onclick="jumpToFlashcard(${item.q.id})" class="glass-btn px-2.5 py-1 rounded-lg border text-blue-300 hover:text-white text-[11px] font-semibold shrink-0">
               Review Card →
             </button>
           </div>
@@ -2040,8 +2189,8 @@
       const transcriptList = document.getElementById('cert-transcript-list');
       if (transcriptList) {
         transcriptList.innerHTML = simTranscript.map(item => `
-          <div class="p-2.5 rounded-xl bg-slate-950 border ${item.isCorrect ? 'border-emerald-500/30' : 'border-rose-500/30'} flex items-center justify-between text-xs">
-            <span class="truncate text-slate-200">#${item.q.id}. ${item.q.question}</span>
+          <div class="glass-inset p-2.5 rounded-xl border ${item.isCorrect ? '!border-emerald-400/35' : '!border-rose-400/35'} flex items-center justify-between text-xs">
+            <span class="truncate text-slate-100">#${item.q.id}. ${item.q.question}</span>
             <span class="${item.isCorrect ? 'text-emerald-400' : 'text-rose-400'} font-bold ml-2 shrink-0">
               ${item.isCorrect ? '✓ Correct' : '✗ Missed'}
             </span>
@@ -2102,6 +2251,14 @@
     document.getElementById('setting-soundfx')?.addEventListener('change', (e) => {
       appState.soundFx = e.target.checked;
       saveState();
+    });
+
+    document.getElementById('setting-optics-mode')?.addEventListener('change', (e) => {
+      appState.opticsMode = e.target.value === 'minimal' ? 'minimal' : 'intelligent';
+      applyOpticsMode(appState.opticsMode);
+      updateOpticsAtmosphere();
+      saveState();
+      showToast(appState.opticsMode === 'minimal' ? 'Optics set to Calm Glass mode' : 'Optics Intelligent Model active', 'info');
     });
 
     document.getElementById('btn-test-voice')?.addEventListener('click', () => {
@@ -3467,6 +3624,654 @@
       };
     }
 
+    // ==================== 60FPS CINEMA MOTION & SCENE ENGINE ====================
+    let cinemaRafId = null;
+    let cinemaStartTime = performance.now();
+    let cinemaCurrentScene = { type: 'constitution', badge: 'CONSTITUTION', q: null, state: null };
+    let cinemaIsSpeaking = false;
+    let cinemaScrubberRafId = null;
+    let cinemaPhaseStartMs = 0;
+    let cinemaPhaseEstMs = 3000;
+    let cinemaWordTimer = null;
+    let cinemaCadenceRafId = null;
+
+    const PHASE_TIMELINE_MAP = {
+      none: { start: 0, end: 0 },
+      question: { start: 0, end: 0.26 },
+      gap1: { start: 0.26, end: 0.38 },
+      answers: { start: 0.38, end: 0.66 },
+      gap2: { start: 0.66, end: 0.78 },
+      tip: { start: 0.78, end: 1.0 },
+      done: { start: 1.0, end: 1.0 }
+    };
+
+    function getSceneSpec(q) {
+      const qid = q ? q.id : 1;
+      const st = STATES_DATA[appState.selectedState || 'CA'] || STATES_DATA['CA'];
+      if (q && (q.isStateSpecific || [61, 62, 63, 67].includes(qid))) {
+        return { type: 'state', badge: `${appState.selectedState || 'CA'} STATE`, q, state: st };
+      }
+      if ([1, 2, 3, 4, 10, 11, 12, 79, 80, 81, 82, 83].includes(qid)) {
+        return { type: 'constitution', badge: 'CONSTITUTION', q, state: st };
+      }
+      if ([8, 9, 77, 78].includes(qid)) {
+        return { type: 'declaration', badge: '1776 CHARTER', q, state: st };
+      }
+      if ([5, 6, 7, 71, 72, 84, 85].includes(qid)) {
+        return { type: 'bill-of-rights', badge: 'BILL OF RIGHTS', q, state: st };
+      }
+      if ([13, 14, 15].includes(qid)) {
+        return { type: 'branches', badge: '3 BRANCHES', q, state: st };
+      }
+      if (qid >= 16 && qid <= 35) {
+        return { type: 'capitol', badge: 'CONGRESS', q, state: st };
+      }
+      if (qid >= 36 && qid <= 54) {
+        return { type: 'white-house', badge: 'EXECUTIVE', q, state: st };
+      }
+      if (qid >= 55 && qid <= 60) {
+        return { type: 'supreme-court', badge: 'SUPREME COURT', q, state: st };
+      }
+      if ([68, 69, 70, 107, 108].includes(qid)) {
+        return { type: 'voting', badge: 'CIVIC VOTE', q, state: st };
+      }
+      if ((qid >= 73 && qid <= 76) || qid === 86) {
+        return { type: 'colonies', badge: '13 COLONIES', q, state: st };
+      }
+      if (qid >= 87 && qid <= 98) {
+        return { type: 'civil-war', badge: 'EMANCIPATION', q, state: st };
+      }
+      if (qid >= 99 && qid <= 118) {
+        return { type: 'modern', badge: 'CIVIL RIGHTS', q, state: st };
+      }
+      return { type: 'symbols', badge: 'OLD GLORY', q, state: st };
+    }
+
+    function parseOpticsRgb() {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue('--optics-accent').trim() || '59, 130, 246';
+      return raw.split(',').map(n => parseInt(n.trim(), 10) || 0);
+    }
+
+    const bgParticles = Array.from({ length: 34 }, (_, i) => ({
+      x: (i * 0.6180339887) % 1,
+      y: (i * 0.3819660113) % 1,
+      r: 1.1 + (i % 4) * 0.75,
+      vx: ((i % 2 === 0 ? 1 : -1) * (0.008 + (i % 5) * 0.003)),
+      vy: -(0.012 + (i % 6) * 0.004),
+      alpha: 0.22 + (i % 5) * 0.12
+    }));
+
+    function drawStar(ctx, cx, cy, spikes, outerR, innerR) {
+      let rot = Math.PI / 2 * 3;
+      const step = Math.PI / spikes;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - outerR);
+      for (let i = 0; i < spikes; i++) {
+        ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+        rot += step;
+        ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+        rot += step;
+      }
+      ctx.closePath();
+    }
+
+    function renderBackdropCanvas(t) {
+      const canvas = document.getElementById('cw-video-canvas');
+      if (!canvas) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const w = Math.round(rect.width * dpr);
+      const h = Math.round(rect.height * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, w, h);
+      const [ar, ag, ab] = parseOpticsRgb();
+
+      // Subtle volumetric sweep rays
+      ctx.save();
+      const beamX = w * (0.38 + Math.sin(t * 0.35) * 0.08);
+      const grad = ctx.createRadialGradient(beamX, h * 0.25, 10, beamX, h * 0.25, Math.max(w, h) * 0.65);
+      grad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.11)`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Floating optical motes
+      for (const p of bgParticles) {
+        const px = (((p.x + p.vx * t * 0.25) % 1) + 1) % 1 * w;
+        const py = (((p.y + p.vy * t * 0.25) % 1) + 1) % 1 * h;
+        const pulse = 0.7 + 0.3 * Math.sin(t * 2.1 + p.x * 12);
+        ctx.beginPath();
+        ctx.arc(px, py, p.r * dpr, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${(p.alpha * pulse).toFixed(3)})`;
+        ctx.fill();
+      }
+
+      // Live audio-reactive horizon waveform at bottom of viewport when speaking
+      if (cinemaIsSpeaking) {
+        const bars = 42;
+        const barW = (w * 0.56) / bars;
+        const startX = w * 0.22;
+        const baseY = h * 0.94;
+        for (let i = 0; i < bars; i++) {
+          const env = Math.sin((i / bars) * Math.PI);
+          const amp = (0.28 + 0.72 * Math.abs(Math.sin(t * 7.5 + i * 0.65) * Math.cos(t * 4.2 - i * 0.35))) * env;
+          const bh = Math.max(3 * dpr, amp * 22 * dpr);
+          ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${(0.22 + amp * 0.45).toFixed(2)})`;
+          ctx.fillRect(startX + i * barW, baseY - bh, Math.max(2 * dpr, barW * 0.55), bh);
+        }
+      }
+      ctx.restore();
+    }
+
+    function renderSceneCanvas(t) {
+      const canvas = document.getElementById('cw-scene-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const [ar, ag, ab] = parseOpticsRgb();
+      const spec = cinemaCurrentScene || { type: 'constitution', state: STATES_DATA['CA'] };
+      const st = spec.state || STATES_DATA['CA'];
+
+      // Ambient scene stage glow
+      const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 10, w * 0.5, h * 0.5, w * 0.62);
+      bg.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.22)`);
+      bg.addColorStop(1, 'rgba(2, 6, 23, 0.0)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle horizon grid
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx <= w; gx += 40) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+      }
+      for (let gy = 0; gy <= h; gy += 40) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+      }
+
+      if (spec.type === 'symbols') {
+        // Cloth-simulated waving U.S. Flag + Swinging Liberty Bell with acoustic rings
+        const fx = 34, fy = 42, fw = 220, fh = 132;
+        const stripes = 13;
+        const sh = fh / stripes;
+        for (let s = 0; s < stripes; s++) {
+          ctx.beginPath();
+          for (let x = 0; x <= fw; x += 6) {
+            const wave = Math.sin(x * 0.045 - t * 4.2) * (x / fw) * 7.5;
+            const py = fy + s * sh + wave;
+            if (x === 0) ctx.moveTo(fx + x, py); else ctx.lineTo(fx + x, py);
+          }
+          for (let x = fw; x >= 0; x -= 6) {
+            const wave = Math.sin(x * 0.045 - t * 4.2) * (x / fw) * 7.5;
+            ctx.lineTo(fx + x, fy + (s + 1) * sh + wave);
+          }
+          ctx.closePath();
+          ctx.fillStyle = s % 2 === 0 ? '#ef4444' : '#f8fafc';
+          ctx.fill();
+        }
+        // Canton
+        ctx.beginPath();
+        const cw = fw * 0.42, ch = sh * 7;
+        for (let x = 0; x <= cw; x += 6) {
+          const wave = Math.sin(x * 0.045 - t * 4.2) * (x / fw) * 7.5;
+          if (x === 0) ctx.moveTo(fx + x, fy + wave); else ctx.lineTo(fx + x, fy + wave);
+        }
+        for (let x = cw; x >= 0; x -= 6) {
+          const wave = Math.sin(x * 0.045 - t * 4.2) * (x / fw) * 7.5;
+          ctx.lineTo(fx + x, fy + ch + wave);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < 6; c++) {
+            const sx = fx + 10 + c * 14;
+            const wave = Math.sin((sx - fx) * 0.045 - t * 4.2) * ((sx - fx) / fw) * 7.5;
+            ctx.beginPath();
+            ctx.arc(sx, fy + 11 + r * 14 + wave, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        // Flagpole
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(fx, fy - 12); ctx.lineTo(fx, fy + fh + 32); ctx.stroke();
+
+        // Swinging Liberty Bell + Acoustic Ripples
+        const bx = 395, by = 52;
+        const ringPhase = (t * 0.7) % 1;
+        for (let k = 0; k < 2; k++) {
+          const rp = (ringPhase + k * 0.5) % 1;
+          ctx.beginPath();
+          ctx.arc(bx, by + 56, 28 + rp * 54, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(251, 191, 36, ${(0.45 * (1 - rp)).toFixed(2)})`;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(Math.sin(t * 2.4) * 0.09);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(-38, -8, 76, 14);
+        ctx.beginPath();
+        ctx.moveTo(-24, 6);
+        ctx.lineTo(24, 6);
+        ctx.quadraticCurveTo(32, 68, 42, 82);
+        ctx.quadraticCurveTo(0, 94, -42, 82);
+        ctx.quadraticCurveTo(-32, 68, -24, 6);
+        ctx.closePath();
+        ctx.fillStyle = '#d97706';
+        ctx.fill();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(2, 84); ctx.lineTo(-4, 64); ctx.lineTo(4, 48); ctx.lineTo(-1, 32);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.restore();
+      } else if (spec.type === 'constitution' || spec.type === 'declaration') {
+        const floatY = Math.sin(t * 1.8) * 5;
+        const px = 86, py = 28 + floatY, pw = 348, ph = 180;
+        const grad = ctx.createLinearGradient(px, py, px + pw, py + ph);
+        grad.addColorStop(0, '#fef3c7');
+        grad.addColorStop(1, '#fde68a');
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(px, py, pw, ph, 12);
+        ctx.fill();
+        ctx.stroke();
+        // Scroll rollers
+        ctx.fillStyle = '#b45309';
+        ctx.beginPath(); ctx.roundRect(px - 10, py - 4, 16, ph + 8, 8); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(px + pw - 6, py - 4, 16, ph + 8, 8); ctx.fill();
+
+        ctx.fillStyle = '#78350f';
+        ctx.font = 'bold 24px Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(spec.type === 'declaration' ? 'July 4, 1776' : 'We the People', px + pw / 2, py + 48);
+
+        // Animated ink lines sweeping in
+        const sweep = (t * 0.45) % 1;
+        for (let l = 0; l < 4; l++) {
+          const ly = py + 76 + l * 22;
+          const fullLen = l === 3 ? 170 : 260;
+          const lineProg = Math.min(1, Math.max(0.15, (sweep * 4 - l * 0.6)));
+          ctx.strokeStyle = 'rgba(146, 64, 14, 0.55)';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(px + 42, ly);
+          ctx.lineTo(px + 42 + fullLen * lineProg, ly);
+          ctx.stroke();
+        }
+        // Rotating glowing wax seal
+        const sx = px + pw - 52, sy = py + ph - 42;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 22, 0, Math.PI * 2);
+        ctx.fillStyle = '#dc2626';
+        ctx.fill();
+        ctx.strokeStyle = '#991b1b';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(t * 0.6);
+        drawStar(ctx, 0, 0, 5, 13, 5.5);
+        ctx.fillStyle = '#fde047';
+        ctx.fill();
+        ctx.restore();
+      } else if (spec.type === 'bill-of-rights') {
+        const items = ['I. Speech & Religion', 'II. Bear Arms', 'III. Quartering', 'IV. Search & Seizure', 'V. Due Process', 'VI. Speedy Trial', 'VII. Jury Trial', 'VIII. No Cruel Bail', 'IX. People Rights', 'X. State Powers'];
+        const activeIdx = Math.floor(t * 1.4) % 10;
+        for (let col = 0; col < 2; col++) {
+          const tx = 28 + col * 244;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.roundRect(tx, 18, 222, 204, 12); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(217, 119, 6, 0.35)';
+          ctx.fillRect(tx, 18, 222, 28);
+          ctx.fillStyle = '#fde68a';
+          ctx.font = 'bold 12px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(col === 0 ? 'AMENDMENTS I – V' : 'AMENDMENTS VI – X', tx + 111, 36);
+          ctx.textAlign = 'left';
+          for (let r = 0; r < 5; r++) {
+            const idx = col * 5 + r;
+            const iy = 66 + r * 30;
+            const isActive = idx === activeIdx;
+            if (isActive) {
+              ctx.fillStyle = 'rgba(251, 191, 36, 0.2)';
+              ctx.beginPath(); ctx.roundRect(tx + 10, iy - 16, 202, 24, 6); ctx.fill();
+            }
+            ctx.fillStyle = isActive ? '#fde047' : '#cbd5e1';
+            ctx.font = isActive ? 'bold 13px Inter, sans-serif' : '12px Inter, sans-serif';
+            ctx.fillText(items[idx], tx + 18, iy);
+          }
+        }
+      } else if (spec.type === 'branches') {
+        const nodes = [
+          { x: 105, y: 120, label: 'LEGISLATIVE', sub: 'Congress', col: '#60a5fa' },
+          { x: 260, y: 58, label: 'EXECUTIVE', sub: 'President', col: '#34d399' },
+          { x: 415, y: 120, label: 'JUDICIAL', sub: 'Supreme Court', col: '#fbbf24' }
+        ];
+        // Energy arcs & traveling packets
+        for (let i = 0; i < 3; i++) {
+          const a = nodes[i], b = nodes[(i + 1) % 3];
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.quadraticCurveTo(260, 178, b.x, b.y);
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          const u = (t * 0.55 + i * 0.33) % 1;
+          const px = (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * 260 + u * u * b.x;
+          const py = (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * 178 + u * u * b.y;
+          ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2);
+          ctx.fillStyle = a.col; ctx.fill();
+        }
+        nodes.forEach((n, idx) => {
+          const pulse = 1 + Math.sin(t * 2.5 + idx) * 0.06;
+          ctx.beginPath(); ctx.arc(n.x, n.y, 34 * pulse, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.9)'; ctx.fill();
+          ctx.strokeStyle = n.col; ctx.lineWidth = 3; ctx.stroke();
+          ctx.fillStyle = n.col; ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(n.label, n.x, n.y - 2);
+          ctx.fillStyle = '#e2e8f0'; ctx.font = '10px Inter, sans-serif';
+          ctx.fillText(n.sub, n.x, n.y + 13);
+        });
+        ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 12px Inter, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('CHECKS & BALANCES', 260, 214);
+      } else if (spec.type === 'capitol' || spec.type === 'white-house' || spec.type === 'supreme-court') {
+        // Sweeping searchlight cones
+        for (let s = 0; s < 2; s++) {
+          const ang = -Math.PI / 2 + Math.sin(t * 1.1 + s * 2.1) * 0.45;
+          const sx = s === 0 ? 110 : 410, sy = 210;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + Math.cos(ang - 0.16) * 260, sy + Math.sin(ang - 0.16) * 260);
+          ctx.lineTo(sx + Math.cos(ang + 0.16) * 260, sy + Math.sin(ang + 0.16) * 260);
+          ctx.closePath();
+          ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 0.14)`;
+          ctx.fill();
+        }
+        // Twinkling sky stars
+        ctx.fillStyle = '#fde047';
+        for (let k = 0; k < 14; k++) {
+          const alpha = 0.35 + 0.65 * Math.abs(Math.sin(t * 2 + k));
+          ctx.globalAlpha = alpha;
+          ctx.beginPath(); ctx.arc(36 + (k * 37) % 450, 24 + (k * 19) % 72, 2, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        if (spec.type === 'capitol') {
+          ctx.fillStyle = '#334155'; ctx.fillRect(85, 145, 350, 58);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.beginPath(); ctx.arc(260, 108, 52, Math.PI, 0); ctx.fill();
+          ctx.fillStyle = '#e2e8f0'; ctx.fillRect(202, 108, 116, 37);
+          for (let c = 0; c < 6; c++) {
+            ctx.fillStyle = '#475569'; ctx.fillRect(212 + c * 18, 112, 6, 30);
+          }
+          ctx.fillStyle = '#fbbf24'; ctx.fillRect(256, 34, 8, 22);
+        } else if (spec.type === 'white-house') {
+          ctx.fillStyle = '#f8fafc'; ctx.fillRect(105, 92, 310, 96);
+          ctx.beginPath(); ctx.moveTo(260, 48); ctx.lineTo(324, 92); ctx.lineTo(196, 92); ctx.closePath();
+          ctx.fillStyle = '#e2e8f0'; ctx.fill();
+          for (let c = 0; c < 4; c++) {
+            ctx.fillStyle = '#94a3b8'; ctx.fillRect(210 + c * 28, 94, 8, 90);
+          }
+          ctx.fillStyle = '#065f46'; ctx.fillRect(40, 188, 440, 26);
+        } else {
+          // Supreme Court + Oscillating Golden Scales
+          ctx.beginPath(); ctx.moveTo(260, 32); ctx.lineTo(410, 78); ctx.lineTo(110, 78); ctx.closePath();
+          ctx.fillStyle = '#f8fafc'; ctx.fill();
+          ctx.fillStyle = '#e2e8f0'; ctx.fillRect(110, 78, 300, 12);
+          for (let c = 0; c < 7; c++) {
+            ctx.fillStyle = '#f1f5f9'; ctx.fillRect(132 + c * 40, 90, 12, 86);
+          }
+          ctx.fillStyle = '#94a3b8'; ctx.fillRect(92, 176, 336, 14);
+          // 9 Justice stars glowing along base
+          for (let j = 0; j < 9; j++) {
+            const jx = 132 + j * 32;
+            const glow = 0.55 + 0.45 * Math.sin(t * 2.5 + j * 0.6);
+            ctx.fillStyle = `rgba(251, 191, 36, ${glow.toFixed(2)})`;
+            drawStar(ctx, jx, 208, 5, 7, 3); ctx.fill();
+          }
+        }
+      } else if (spec.type === 'state') {
+        // Pulsing Radar State Beacon + Leadership Telemetry
+        const rx = 128, ry = 120;
+        const pulse = (t * 0.65) % 1;
+        for (let k = 0; k < 2; k++) {
+          const rp = (pulse + k * 0.5) % 1;
+          ctx.beginPath(); ctx.arc(rx, ry, 24 + rp * 74, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(16, 185, 129, ${(0.55 * (1 - rp)).toFixed(2)})`;
+          ctx.lineWidth = 2.5; ctx.stroke();
+        }
+        ctx.beginPath(); ctx.arc(rx, ry, 28, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.25)'; ctx.fill();
+        ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.5; ctx.stroke();
+        drawStar(ctx, rx, ry, 5, 15, 6.5);
+        ctx.fillStyle = '#fde047'; ctx.fill();
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(245, 32, 245, 176, 14); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 15px Inter, sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText(`${st.name.toUpperCase()}`, 264, 62);
+        ctx.fillStyle = '#94a3b8'; ctx.font = '11px Inter, sans-serif';
+        ctx.fillText('GOVERNOR', 264, 88);
+        ctx.fillStyle = '#86efac'; ctx.font = 'bold 14px Inter, sans-serif';
+        ctx.fillText(st.gov, 264, 108);
+        ctx.fillStyle = '#94a3b8'; ctx.font = '11px Inter, sans-serif';
+        ctx.fillText('CAPITAL & SENATORS', 264, 136);
+        ctx.fillStyle = '#fde047'; ctx.font = 'bold 13px Inter, sans-serif';
+        ctx.fillText(st.capital, 264, 156);
+        ctx.fillStyle = '#cbd5e1'; ctx.font = '12px Inter, sans-serif';
+        ctx.fillText(st.sens.join(' • ').slice(0, 32), 264, 178);
+      } else if (spec.type === 'voting') {
+        const drop = Math.sin(t * 2) * 14;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.roundRect(216, 26 + drop, 88, 66, 6); ctx.fill();
+        ctx.fillStyle = '#10b981'; ctx.beginPath(); ctx.arc(240, 56 + drop, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#1e293b'; ctx.fillRect(256, 52 + drop, 36, 6);
+        ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.roundRect(148, 92, 224, 118, 12); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(195, 86, 130, 12);
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 18px Inter, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('OFFICIAL VOTE', 260, 165);
+      } else if (spec.type === 'colonies') {
+        // Animated Ocean Waves + Sailing Mayflower + 13 Glowing Colony Stars
+        for (let wv = 0; wv < 3; wv++) {
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += 10) {
+            const y = 165 + wv * 20 + Math.sin(x * 0.03 + t * (2.5 + wv * 0.4)) * 7;
+            if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+          ctx.fillStyle = `rgba(37, 99, 235, ${(0.22 + wv * 0.1).toFixed(2)})`;
+          ctx.fill();
+        }
+        const shipY = 128 + Math.sin(t * 2.5) * 6;
+        const shipRot = Math.cos(t * 2.5) * 0.06;
+        ctx.save();
+        ctx.translate(335, shipY);
+        ctx.rotate(shipRot);
+        ctx.fillStyle = '#92400e';
+        ctx.beginPath(); ctx.moveTo(-48, 18); ctx.lineTo(48, 18); ctx.lineTo(34, 38); ctx.lineTo(-34, 38); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(0, 18); ctx.lineTo(0, -48); ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath(); ctx.moveTo(2, -44); ctx.quadraticCurveTo(38, -22, 2, 10); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        for (let c = 0; c < 13; c++) {
+          const cx = 60 + (c % 5) * 28;
+          const cy = 36 + Math.floor(c / 5) * 34;
+          const pulse = 0.6 + 0.4 * Math.sin(t * 3 + c);
+          ctx.fillStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+          drawStar(ctx, cx, cy, 5, 7, 3); ctx.fill();
+        }
+        ctx.fillStyle = '#fde68a'; ctx.font = 'bold 12px Inter, sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('13 COLONIES (1776)', 50, 152);
+      } else {
+        // Civil War / Modern Era: Luminous Timeline + Rotating Liberty Star Emblem
+        const cx = 260, cy = 112;
+        for (let r = 0; r < 2; r++) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(t * (r === 0 ? 0.35 : -0.5));
+          ctx.strokeStyle = r === 0 ? `rgba(${ar}, ${ag}, ${ab}, 0.55)` : 'rgba(251, 191, 36, 0.45)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath(); ctx.arc(0, 0, 56 + r * 22, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+        drawStar(ctx, cx, cy, 5, 32, 14);
+        ctx.fillStyle = '#fbbf24'; ctx.fill();
+        ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 13px Inter, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(spec.type === 'civil-war' ? 'CIVIL WAR & EMANCIPATION (1861–1865)' : 'LIBERTY, EQUALITY & JUSTICE', cx, 214);
+      }
+    }
+
+    function startCinemaMotionLoop() {
+      if (cinemaRafId) return;
+      function frame(now) {
+        if (appState.activeTab !== 'coursework' || document.hidden) {
+          cinemaRafId = null;
+          return;
+        }
+        const reduced = (appState.opticsMode === 'minimal') || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        const t = reduced ? 0.5 : (now - cinemaStartTime) / 1000;
+        renderBackdropCanvas(t);
+        renderSceneCanvas(t);
+        if (!reduced) {
+          cinemaRafId = requestAnimationFrame(frame);
+        } else {
+          cinemaRafId = null;
+        }
+      }
+      cinemaRafId = requestAnimationFrame(frame);
+    }
+
+    function triggerSceneSweep() {
+      const sweep = document.getElementById('cw-scene-transition');
+      if (!sweep || appState.opticsMode === 'minimal') return;
+      sweep.classList.add('is-sweeping');
+      setTimeout(() => sweep.classList.remove('is-sweeping'), 260);
+    }
+
+    function formatTimecode(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const mm = String(Math.floor(s / 60)).padStart(2, '0');
+      const ss = String(s % 60).padStart(2, '0');
+      return `${mm}:${ss}`;
+    }
+
+    function updateScrubberUI(progress01) {
+      const clamped = Math.max(0, Math.min(1, progress01));
+      const pct = (clamped * 100).toFixed(2) + '%';
+      const fill = document.getElementById('cw-scrubber-fill');
+      const thumb = document.getElementById('cw-scrubber-thumb');
+      const tc = document.getElementById('cw-video-timecode');
+      if (fill) fill.style.width = pct;
+      if (thumb) thumb.style.left = pct;
+      if (tc) {
+        const totalSec = 22;
+        tc.textContent = `${formatTimecode(clamped * totalSec)} / ${formatTimecode(totalSec)}`;
+      }
+    }
+
+    function startScrubberTicker(phase) {
+      if (cinemaScrubberRafId) {
+        cancelAnimationFrame(cinemaScrubberRafId);
+        cinemaScrubberRafId = null;
+      }
+      const range = PHASE_TIMELINE_MAP[phase];
+      if (!range) return;
+      updateScrubberUI(range.start);
+      function tick() {
+        if (courseworkState !== 'playing' || currentLessonPhase !== phase) return;
+        const elapsed = performance.now() - cinemaPhaseStartMs;
+        const frac = Math.min(0.98, elapsed / Math.max(cinemaPhaseEstMs, 800));
+        updateScrubberUI(range.start + (range.end - range.start) * frac);
+        cinemaScrubberRafId = requestAnimationFrame(tick);
+      }
+      cinemaScrubberRafId = requestAnimationFrame(tick);
+    }
+
+    function startCadenceCountdown(durationMs, titleText, subText) {
+      const hud = document.getElementById('cw-cadence-hud');
+      const arc = document.getElementById('cw-cadence-arc');
+      const secEl = document.getElementById('cw-cadence-sec');
+      const tEl = document.getElementById('cw-cadence-title');
+      const sEl = document.getElementById('cw-cadence-sub');
+      if (!hud) return;
+      if (tEl) tEl.textContent = titleText;
+      if (sEl) sEl.textContent = subText;
+      hud.classList.remove('hidden');
+
+      const start = performance.now();
+      const circ = 94.25;
+      function step(now) {
+        if (courseworkState !== 'playing') {
+          hud.classList.add('hidden');
+          return;
+        }
+        const elapsed = now - start;
+        const rem = Math.max(0, durationMs - elapsed);
+        const frac = Math.min(1, elapsed / durationMs);
+        if (arc) arc.style.strokeDashoffset = (circ * frac).toFixed(2);
+        if (secEl) secEl.textContent = `${Math.ceil(rem / 1000)}s`;
+        if (elapsed < durationMs) {
+          cinemaCadenceRafId = requestAnimationFrame(step);
+        } else {
+          hud.classList.add('hidden');
+        }
+      }
+      cinemaCadenceRafId = requestAnimationFrame(step);
+    }
+
+    function hideCadenceCountdown() {
+      if (cinemaCadenceRafId) {
+        cancelAnimationFrame(cinemaCadenceRafId);
+        cinemaCadenceRafId = null;
+      }
+      document.getElementById('cw-cadence-hud')?.classList.add('hidden');
+    }
+
+    function setKineticWordProgress(wordIndex) {
+      const words = document.querySelectorAll('#cw-chalk-question .cw-word');
+      words.forEach((w, idx) => {
+        w.classList.toggle('is-spoken', idx < wordIndex);
+        w.classList.toggle('is-current', idx === wordIndex);
+        w.classList.toggle('is-upcoming', idx > wordIndex);
+      });
+    }
+
+    function resetKineticWords() {
+      document.querySelectorAll('#cw-chalk-question .cw-word').forEach(w => {
+        w.classList.remove('is-spoken', 'is-current', 'is-upcoming');
+      });
+    }
+
     // Coursework Interactive Multi-Phase State Machine
     let courseworkState = 'idle'; // 'idle' | 'playing' | 'paused' | 'completed'
     let currentLessonPhase = 'none'; // 'none' | 'question' | 'gap1' | 'answers' | 'gap2' | 'tip' | 'done'
@@ -3511,14 +4316,26 @@
         clearTimeout(autoAdvanceTimeout);
         autoAdvanceTimeout = null;
       }
+      if (cinemaWordTimer) {
+        clearInterval(cinemaWordTimer);
+        cinemaWordTimer = null;
+      }
+      if (cinemaScrubberRafId) {
+        cancelAnimationFrame(cinemaScrubberRafId);
+        cinemaScrubberRafId = null;
+      }
+      hideCadenceCountdown();
     }
 
     function stopCourseworkAnimations() {
+      cinemaIsSpeaking = false;
       document.getElementById('prof-mouth')?.classList.remove('mouth-talking');
       document.getElementById('prof-arm')?.classList.remove('baton-pointing');
+      document.getElementById('cw-prof-head')?.classList.remove('is-speaking');
       document.getElementById('cw-chalk-question')?.classList.remove('question-highlight-active');
+      resetKineticWords();
       document.querySelectorAll('#cw-chalk-answers .cw-answer-pill').forEach(el => {
-        el.classList.remove('answer-highlight-active');
+        el.classList.remove('answer-highlight-active', 'is-spoken-now');
       });
     }
 
@@ -3534,6 +4351,7 @@
 
       stopCourseworkAnimations();
       updatePlayButtonUI();
+      setVideoOpticsPhase('paused', false);
 
       const captionEl = document.getElementById('cw-live-caption');
       if (captionEl) {
@@ -3577,6 +4395,7 @@
     function replayCourseworkLesson() {
       clearAllCourseworkTimers();
       if ('speechSynthesis' in window) {
+        activeUtterance = null;
         try { window.speechSynthesis.cancel(); } catch (e) {}
       }
       stopCourseworkAnimations();
@@ -3585,26 +4404,48 @@
       startLessonPhase('question');
     }
 
-    function speakPhaseUtterance(text, onComplete) {
+    function speakPhaseUtterance(text, onComplete, onBoundaryProgress = null) {
+      const cleanText = text.replace(/[\(\)\[\]]/g, '').trim();
+      const speedVal = parseFloat(document.getElementById('cw-speed-select')?.value || '1.0');
+      const baseRate = 0.78;
+      const effectiveRate = Math.max(0.45, Math.min(1.4, (isNaN(speedVal) ? 1.0 : speedVal) * baseRate));
+      const wordCount = Math.max(1, cleanText.split(/\s+/).length);
+      const estDurationMs = Math.max(2400, Math.round((wordCount / (2.0 * effectiveRate)) * 1000));
+
+      cinemaPhaseStartMs = performance.now();
+      cinemaPhaseEstMs = estDurationMs;
+
+      if (cinemaWordTimer) {
+        clearInterval(cinemaWordTimer);
+        cinemaWordTimer = null;
+      }
+      if (typeof onBoundaryProgress === 'function') {
+        const startTime = performance.now();
+        cinemaWordTimer = setInterval(() => {
+          if (courseworkState !== 'playing') {
+            clearInterval(cinemaWordTimer);
+            cinemaWordTimer = null;
+            return;
+          }
+          const frac = Math.min(0.99, (performance.now() - startTime) / estDurationMs);
+          onBoundaryProgress(frac);
+        }, 120);
+      }
+
       if (!('speechSynthesis' in window)) {
-        const words = text.split(/\s+/).length;
-        const durationMs = Math.max(2500, Math.round((words / 2.0) * 1000));
         phaseTimeout = setTimeout(() => {
+          if (cinemaWordTimer) { clearInterval(cinemaWordTimer); cinemaWordTimer = null; }
           if (courseworkState === 'playing') onComplete();
-        }, durationMs);
+        }, estDurationMs);
         return;
       }
 
       try {
         window.speechSynthesis.cancel();
 
-        const cleanText = text.replace(/[\(\)\[\]]/g, '').trim();
         const utterance = new SpeechSynthesisUtterance(cleanText);
         activeUtterance = utterance;
-
-        const speedVal = parseFloat(document.getElementById('cw-speed-select')?.value || '1.0');
-        const baseRate = 0.78;
-        utterance.rate = Math.max(0.45, Math.min(1.4, (isNaN(speedVal) ? 1.0 : speedVal) * baseRate));
+        utterance.rate = effectiveRate;
 
         const voices = window.speechSynthesis.getVoices();
         const lang = appState.studyLanguage || 'en';
@@ -3627,10 +4468,23 @@
           }
         }
 
+        if (typeof onBoundaryProgress === 'function') {
+          utterance.onboundary = (ev) => {
+            if (ev.name === 'word' && cleanText.length > 0) {
+              if (cinemaWordTimer) { clearInterval(cinemaWordTimer); cinemaWordTimer = null; }
+              onBoundaryProgress(Math.min(1, ev.charIndex / cleanText.length));
+            }
+          };
+        }
+
         let completed = false;
         function finishPhase() {
-          if (completed) return;
+          if (completed || activeUtterance !== utterance) return;
           completed = true;
+          if (cinemaWordTimer) {
+            clearInterval(cinemaWordTimer);
+            cinemaWordTimer = null;
+          }
           if (speechWatchdogTimeout) {
             clearTimeout(speechWatchdogTimeout);
             speechWatchdogTimeout = null;
@@ -3642,16 +4496,14 @@
 
         utterance.onend = finishPhase;
         utterance.onerror = (err) => {
-          // If canceled by pause, do NOT advance or error out
-          if (err.error === 'canceled' || courseworkState === 'paused') {
+          if (err.error === 'canceled' || err.error === 'interrupted' || courseworkState !== 'playing' || activeUtterance !== utterance) {
             return;
           }
           console.warn('Utterance event error:', err);
           finishPhase();
         };
 
-        const words = cleanText.split(/\s+/).length;
-        const estimatedMs = Math.max(4000, Math.round((words / (1.5 * utterance.rate)) * 1000) + 2500);
+        const estimatedMs = Math.max(4000, Math.round((wordCount / (1.5 * utterance.rate)) * 1000) + 2500);
         speechWatchdogTimeout = setTimeout(() => {
           if (courseworkState === 'playing') {
             finishPhase();
@@ -3670,6 +4522,7 @@
 
       } catch (err) {
         console.warn('SpeechSynthesis error:', err);
+        if (cinemaWordTimer) { clearInterval(cinemaWordTimer); cinemaWordTimer = null; }
         onComplete();
       }
     }
@@ -3677,6 +4530,7 @@
     function startLessonPhase(phase) {
       if (courseworkState !== 'playing') return;
       currentLessonPhase = phase;
+      startCinemaMotionLoop();
 
       const qIndex = appState.courseworkLessonIndex || 0;
       const rawQ = CIVICS_QUESTIONS[qIndex];
@@ -3692,15 +4546,19 @@
       const captionEl = document.getElementById('cw-live-caption');
       const profArm = document.getElementById('prof-arm');
       const profMouth = document.getElementById('prof-mouth');
+      const profHead = document.getElementById('cw-prof-head');
 
       // Reset active highlights
+      hideCadenceCountdown();
       questionEl?.classList.remove('question-highlight-active');
       document.querySelectorAll('#cw-chalk-answers .cw-answer-pill').forEach(el => {
-        el.classList.remove('answer-highlight-active');
+        el.classList.remove('answer-highlight-active', 'is-spoken-now');
       });
 
       if (phase === 'question') {
-        // Phase 1: Question
+        cinemaIsSpeaking = true;
+        setVideoOpticsPhase('question', true);
+        startScrubberTicker('question');
         questionEl?.classList.add('question-highlight-active');
         tipBox?.classList.add('hidden');
         tipBox?.classList.remove('tip-reveal-active');
@@ -3708,6 +4566,7 @@
 
         profArm?.classList.add('baton-pointing');
         profMouth?.classList.add('mouth-talking');
+        profHead?.classList.add('is-speaking');
 
         const cleanQ = q.question.trim();
         let speechText = `Lesson ${q.id}. ${cleanQ}`;
@@ -3728,12 +4587,27 @@
           speechText = `पाठ ${q.id}. ${transData.hi.question}.`;
         }
 
+        const qWordsCount = document.querySelectorAll('#cw-chalk-question .cw-word').length;
+        setKineticWordProgress(0);
+
         speakPhaseUtterance(speechText, () => {
+          cinemaIsSpeaking = false;
           profMouth?.classList.remove('mouth-talking');
+          profHead?.classList.remove('is-speaking');
           questionEl?.classList.remove('question-highlight-active');
+          resetKineticWords();
 
           if (courseworkState !== 'playing') return;
           currentLessonPhase = 'gap1';
+          setVideoOpticsPhase('gap1', false);
+          cinemaPhaseStartMs = performance.now();
+          cinemaPhaseEstMs = 1800;
+          startScrubberTicker('gap1');
+          startCadenceCountdown(
+            1800,
+            (lang === 'es') ? 'Piense en su respuesta oral' : (lang === 'hi') ? 'अपने मौखिक उत्तर पर विचार करें' : 'Reflect on Your Oral Answer',
+            (lang === 'es') ? 'Responda en voz alta antes de ver las respuestas...' : (lang === 'hi') ? 'आधिकारिक उत्तर देखने से पहले बोलें...' : 'Answer aloud before the official key reveals...'
+          );
 
           if (captionEl) {
             captionEl.textContent = (lang === 'es')
@@ -3743,23 +4617,30 @@
               : `Lesson ${q.id}: Question spoken. Think of your oral answer...`;
           }
 
-          // Generous gap to process question (1600ms)
           phaseTimeout = setTimeout(() => {
             if (courseworkState === 'playing') {
               startLessonPhase('answers');
             }
-          }, 1600);
+          }, 1800);
+        }, (frac) => {
+          if (qWordsCount > 0) {
+            setKineticWordProgress(Math.min(qWordsCount - 1, Math.floor(frac * qWordsCount)));
+          }
         });
 
       } else if (phase === 'answers') {
-        // Phase 2: Accepted Oral Answers
-        // Highlight and shake/pulse accepted oral answers
-        document.querySelectorAll('#cw-chalk-answers .cw-answer-pill').forEach(el => {
-          el.classList.add('answer-highlight-active');
+        cinemaIsSpeaking = true;
+        setVideoOpticsPhase('answers', true);
+        startScrubberTicker('answers');
+        const answerPills = document.querySelectorAll('#cw-chalk-answers .cw-answer-pill');
+        answerPills.forEach((el, idx) => {
+          el.classList.add('answer-highlight-active', 'is-entering');
+          el.style.animationDelay = `${idx * 120}ms`;
         });
 
         profArm?.classList.add('baton-pointing');
         profMouth?.classList.add('mouth-talking');
+        profHead?.classList.add('is-speaking');
 
         const answersList = (q.answers && q.answers.length > 0) ? q.answers : [q.primaryAnswer];
         const answersFormatted = answersList.join(', or, ');
@@ -3788,13 +4669,24 @@
         }
 
         speakPhaseUtterance(speechText, () => {
+          cinemaIsSpeaking = false;
           profMouth?.classList.remove('mouth-talking');
-          document.querySelectorAll('#cw-chalk-answers .cw-answer-pill').forEach(el => {
-            el.classList.remove('answer-highlight-active');
+          profHead?.classList.remove('is-speaking');
+          answerPills.forEach(el => {
+            el.classList.remove('answer-highlight-active', 'is-spoken-now');
           });
 
           if (courseworkState !== 'playing') return;
           currentLessonPhase = 'gap2';
+          setVideoOpticsPhase('gap2', false);
+          cinemaPhaseStartMs = performance.now();
+          cinemaPhaseEstMs = 1900;
+          startScrubberTicker('gap2');
+          startCadenceCountdown(
+            1900,
+            (lang === 'es') ? 'Repita la respuesta en voz alta' : (lang === 'hi') ? 'उत्तर जोर से दोहराएं' : 'Practice Repeating Aloud',
+            (lang === 'es') ? 'Siguiente: Consejo clave de estudio...' : (lang === 'hi') ? 'अगला: अध्ययन युक्ति...' : 'Next up: Key study tip & takeaway...'
+          );
 
           if (captionEl) {
             captionEl.textContent = (lang === 'es')
@@ -3804,23 +4696,29 @@
               : `Practice repeating the answer aloud... (Next: Study Tip)`;
           }
 
-          // Generous gap for user to repeat and practice aloud (1800ms)
           phaseTimeout = setTimeout(() => {
             if (courseworkState === 'playing') {
               startLessonPhase('tip');
             }
-          }, 1800);
+          }, 1900);
+        }, (frac) => {
+          if (answerPills.length > 0) {
+            const activePill = Math.min(answerPills.length - 1, Math.floor(frac * answerPills.length));
+            answerPills.forEach((p, idx) => p.classList.toggle('is-spoken-now', idx === activePill));
+          }
         });
 
       } else if (phase === 'tip') {
-        // Phase 3: Study Tip
-        // Unhide Study Tip and animate into view with warm amber glow
+        cinemaIsSpeaking = true;
+        setVideoOpticsPhase('tip', true);
+        startScrubberTicker('tip');
         tipPlaceholder?.classList.add('hidden');
         tipBox?.classList.remove('hidden');
         tipBox?.classList.add('tip-reveal-active');
 
         profArm?.classList.add('baton-pointing');
         profMouth?.classList.add('mouth-talking');
+        profHead?.classList.add('is-speaking');
 
         const cleanTip = q.explanation.trim();
         let speechText = `Study tip: ${cleanTip}`;
@@ -3836,13 +4734,17 @@
         }
 
         speakPhaseUtterance(speechText, () => {
+          cinemaIsSpeaking = false;
           profMouth?.classList.remove('mouth-talking');
           profArm?.classList.remove('baton-pointing');
+          profHead?.classList.remove('is-speaking');
 
           if (courseworkState !== 'playing') return;
           currentLessonPhase = 'done';
           courseworkState = 'completed';
           updatePlayButtonUI();
+          setVideoOpticsPhase('completed', false);
+          updateScrubberUI(1.0);
 
           const autoAdvanceOn = document.getElementById('cw-toggle-autoadvance')?.checked;
           if (autoAdvanceOn && qIndex < CIVICS_QUESTIONS.length - 1) {
@@ -3868,6 +4770,22 @@
             }
           }
         });
+      } else if (phase === 'gap1' || phase === 'gap2') {
+        // Direct jump to Reflect or Practice chapter via scrubber/pill
+        setVideoOpticsPhase(phase, false);
+        const dur = phase === 'gap1' ? 1800 : 1900;
+        const nextPhase = phase === 'gap1' ? 'answers' : 'tip';
+        cinemaPhaseStartMs = performance.now();
+        cinemaPhaseEstMs = dur;
+        startScrubberTicker(phase);
+        startCadenceCountdown(
+          dur,
+          phase === 'gap1' ? 'Reflect on Your Oral Answer' : 'Practice Repeating Aloud',
+          phase === 'gap1' ? 'Answer aloud before the official key reveals...' : 'Next up: Key study tip & takeaway...'
+        );
+        phaseTimeout = setTimeout(() => {
+          if (courseworkState === 'playing') startLessonPhase(nextPhase);
+        }, dur);
       }
     }
 
@@ -4008,10 +4926,11 @@
       recordPracticeActivity();
 
       if (qEl) {
+        const wordSpans = q.question.split(/\s+/).map(w => `<span class="cw-word">${w}</span>`).join(' ');
         if (lang !== 'en' && transData && transData[lang]) {
-          qEl.innerHTML = `${q.question} <span class="block text-sm sm:text-base font-normal chalk-cyan mt-1.5 italic font-sans">(${lang === 'es' ? '🇲🇽 ' : '🇮🇳 '}${transData[lang].question})</span>`;
+          qEl.innerHTML = `${wordSpans} <span class="block text-sm sm:text-base font-normal chalk-cyan mt-1.5 italic font-sans">(${lang === 'es' ? '🇲🇽 ' : '🇮🇳 '}${transData[lang].question})</span>`;
         } else {
-          qEl.textContent = q.question;
+          qEl.innerHTML = wordSpans;
         }
       }
 
@@ -4029,8 +4948,8 @@
         answersEl.innerHTML = q.answers.map((ans, aIdx) => {
           const transAns = transAnswers[aIdx] || (transAnswers.length === 1 ? transAnswers[0] : null);
           return `
-          <div class="cw-answer-pill flex items-start gap-2.5 p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-600/30 shadow-sm transition-all duration-300">
-            <span class="text-emerald-400 font-bold text-base leading-none mt-0.5">✓</span>
+          <div class="cw-answer-pill flex items-start gap-2.5 p-2.5 rounded-xl bg-emerald-950/35 backdrop-blur-md border border-emerald-400/30 shadow-sm transition-all duration-300">
+            <span class="text-emerald-300 font-bold text-base leading-none mt-0.5">✓</span>
             <div class="flex-1">
               <div class="chalk-font chalk-green text-base sm:text-lg font-semibold leading-snug">${ans}</div>
               ${(lang !== 'en' && transAns) ? `<div class="chalk-cyan text-xs sm:text-sm font-sans italic mt-1 flex items-center gap-1.5 opacity-90"><span>${lang === 'es' ? '🇲🇽' : '🇮🇳'}</span><span>${transAns}</span></div>` : ''}
@@ -4103,12 +5022,21 @@
         tipPlaceholder.classList.remove('hidden');
       }
 
-      // Visual Artifact
+      // Visual Artifact & 60FPS Procedural Scene
+      triggerSceneSweep();
+      const sceneSpec = getSceneSpec(q);
+      cinemaCurrentScene = sceneSpec;
+      const sceneBadge = document.getElementById('cw-scene-badge');
+      if (sceneBadge) sceneBadge.textContent = sceneSpec.badge;
+
       const artifact = getQuestionArtifact(q);
       const artContainer = document.getElementById('cw-artifact-container');
       const artCaption = document.getElementById('cw-artifact-caption');
       if (artContainer) artContainer.innerHTML = artifact.svg;
       if (artCaption) artCaption.textContent = artifact.caption;
+
+      updateScrubberUI(0);
+      startCinemaMotionLoop();
 
       // Star & Mastered Action Buttons
       const starIcon = document.getElementById('cw-star-icon');
@@ -4139,12 +5067,17 @@
       // Audio & State Reset for New Lesson
       clearAllCourseworkTimers();
       if ('speechSynthesis' in window) {
+        activeUtterance = null;
         try { window.speechSynthesis.cancel(); } catch (e) {}
       }
       courseworkState = 'idle';
       currentLessonPhase = 'none';
       stopCourseworkAnimations();
       updatePlayButtonUI();
+      setVideoOpticsPhase('idle', false);
+      if (appState.activeTab === 'coursework') {
+        updateOpticsAtmosphere(q);
+      }
 
       // Update Prev / Next Button disabled & opacity states
       const prevBtn = document.getElementById('cw-btn-prev');
@@ -4220,6 +5153,7 @@
       const qTextEl = document.getElementById('cw-pop-quiz-question');
       const optionsEl = document.getElementById('cw-pop-quiz-options');
       const feedbackEl = document.getElementById('cw-pop-quiz-feedback');
+      const lang = appState.studyLanguage || 'en';
       const transData = (typeof CIVICS_TRANSLATIONS !== 'undefined' && CIVICS_TRANSLATIONS) ? CIVICS_TRANSLATIONS[String(q.id)] : null;
 
       if (qTextEl) {
@@ -4238,8 +5172,8 @@
       }
 
       optionsEl.innerHTML = options.map((opt, idx) => `
-        <button class="cw-quiz-opt w-full text-left p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 hover:border-indigo-400 text-slate-100 font-medium transition flex items-start gap-2.5" data-opt="${encodeURIComponent(opt)}">
-          <span class="w-5 h-5 rounded-full bg-slate-700 text-[10px] font-bold text-slate-300 flex items-center justify-center shrink-0 mt-0.5">${String.fromCharCode(65 + idx)}</span>
+        <button class="cw-quiz-opt glass-btn w-full text-left p-3 rounded-xl border hover:border-indigo-400 text-slate-100 font-medium transition flex items-start gap-2.5" data-opt="${encodeURIComponent(opt)}">
+          <span class="w-5 h-5 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold text-slate-200 flex items-center justify-center shrink-0 mt-0.5">${String.fromCharCode(65 + idx)}</span>
           <span class="leading-snug">${opt}</span>
         </button>
       `).join('');
@@ -4355,11 +5289,21 @@
       });
 
       quizBox.classList.remove('hidden');
+      setVideoOpticsPhase('pop-quiz', false);
     }
 
     function closePopQuiz() {
       const quizBox = document.getElementById('cw-pop-quiz-box');
       if (quizBox) quizBox.classList.add('hidden');
+      if (courseworkState === 'idle') {
+        setVideoOpticsPhase('idle', false);
+      } else if (courseworkState === 'paused') {
+        setVideoOpticsPhase('paused', false);
+      } else if (courseworkState === 'completed') {
+        setVideoOpticsPhase('completed', false);
+      } else if (courseworkState === 'playing') {
+        setVideoOpticsPhase(currentLessonPhase || 'question', true);
+      }
 
       // Unhide Accepted Oral Answers section
       const answersSection = document.getElementById('cw-answers-section');
@@ -4463,27 +5407,27 @@
           : `Study Unit ${unit.id} (Q${unit.range[0]}–${unit.range[1]}) ▶`;
 
         return `
-          <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-indigo-500/50 transition flex flex-col justify-between space-y-3 group">
+          <div class="glass-inset p-4 rounded-2xl border hover:border-indigo-400/60 transition flex flex-col justify-between space-y-3 group">
             <div>
               <div class="flex items-center justify-between">
                 <span class="text-2xl">${unit.icon}</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${unitMastered === unitQs.length ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/40' : 'bg-slate-900 text-slate-400 border border-slate-800'}">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${unitMastered === unitQs.length ? 'bg-emerald-950/80 text-emerald-200 border border-emerald-400/45' : 'glass-pill text-slate-300 border'}">
                   ${masteredLabel}
                 </span>
               </div>
               <h4 class="text-sm font-bold text-white mt-2 group-hover:text-indigo-300 transition">
                 ${unitLabel}: ${uTitle}
               </h4>
-              <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">
+              <p class="text-[11px] text-slate-300/80 mt-1 line-clamp-2">
                 ${uDesc}
               </p>
             </div>
 
-            <div class="space-y-2 pt-2 border-t border-slate-800/80">
-              <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                <div class="bg-indigo-500 h-full transition-all duration-300" style="width: ${pct}%"></div>
+            <div class="space-y-2 pt-2 border-t border-white/10">
+              <div class="w-full bg-slate-900/80 h-1.5 rounded-full overflow-hidden border border-white/10">
+                <div class="bg-gradient-to-r from-indigo-500 to-blue-400 h-full transition-all duration-300" style="width: ${pct}%"></div>
               </div>
-              <button class="cw-btn-study-unit w-full py-1.5 rounded-xl bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white text-xs font-semibold transition" data-start="${unit.range[0] - 1}">
+              <button class="cw-btn-study-unit glass-btn w-full py-1.5 rounded-xl border hover:bg-indigo-600 text-slate-100 hover:text-white text-xs font-semibold transition" data-start="${unit.range[0] - 1}">
                 ${studyBtnText}
               </button>
             </div>
@@ -4627,11 +5571,70 @@
             tBox.classList.remove('hidden');
             tBox.classList.add('tip-reveal-active');
           }
+          setVideoOpticsPhase('tip', isCourseworkSpeaking());
         });
 
         // Filter syllabus link
         document.getElementById('cw-filter-all')?.addEventListener('click', () => {
           renderCourseworkSyllabus();
+        });
+
+        // Seekable Scrubber & Chapter Jump Controls
+        function seekCourseworkToPhase(targetPhase) {
+          clearAllCourseworkTimers();
+          if ('speechSynthesis' in window) {
+            try { window.speechSynthesis.cancel(); } catch (e) {}
+          }
+          stopCourseworkAnimations();
+          closePopQuiz();
+          courseworkState = 'playing';
+          updatePlayButtonUI();
+          startLessonPhase(targetPhase);
+        }
+
+        document.querySelectorAll('#cw-optics-timeline .optics-phase-step').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = btn.getAttribute('data-phase');
+            if (p) seekCourseworkToPhase(p);
+          });
+        });
+
+        document.getElementById('cw-video-scrubber')?.addEventListener('click', (e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(rect.width, 1)));
+          let targetPhase = 'question';
+          if (ratio >= 0.78) targetPhase = 'tip';
+          else if (ratio >= 0.66) targetPhase = 'gap2';
+          else if (ratio >= 0.38) targetPhase = 'answers';
+          else if (ratio >= 0.26) targetPhase = 'gap1';
+          seekCourseworkToPhase(targetPhase);
+        });
+
+        // Closed-Captions Toggle
+        document.getElementById('cw-btn-captions')?.addEventListener('click', (e) => {
+          const bar = document.getElementById('cw-live-caption-bar');
+          if (!bar) return;
+          const hidden = bar.classList.toggle('hidden');
+          e.currentTarget.classList.toggle('opacity-50', hidden);
+        });
+
+        // Theater / Fullscreen Video Toggle
+        document.getElementById('cw-btn-fullscreen')?.addEventListener('click', () => {
+          const stage = document.getElementById('cw-cinema-stage');
+          if (!stage) return;
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => stage.classList.remove('is-theater'));
+          } else if (stage.requestFullscreen) {
+            stage.requestFullscreen().catch(() => stage.classList.toggle('is-theater'));
+          } else {
+            stage.classList.toggle('is-theater');
+          }
+        });
+
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && appState.activeTab === 'coursework') {
+            startCinemaMotionLoop();
+          }
         });
 
         // Keyboard Shortcuts for Coursework
@@ -4697,4 +5700,7 @@
       initCourseworkView();
       setStudyLanguage(appState.studyLanguage || 'en', true);
       checkStandaloneStatus();
+      applyOpticsMode(appState.opticsMode || 'intelligent');
+      updateOpticsAtmosphere();
+      initOpticsPointerTracking();
     });
